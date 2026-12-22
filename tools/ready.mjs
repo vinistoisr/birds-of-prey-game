@@ -1,0 +1,6 @@
+// node tools/ready.mjs [q] [bird] : cold time until the game is ready, with loading steps, plus how many programs were compiled late
+import { chromium } from 'playwright';
+const [q = 'high', id] = process.argv.slice(2), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
+const p = await b.newPage({ viewport: { width: 1200, height: 700 } }); p.on('pageerror', (e) => console.log('PAGE', e.message)); p.on('console', (m) => m.type() === 'error' && console.log('ERR', m.text().slice(0, 300)));
+const t = Date.now(); await p.goto((process.env.BASE || 'http://localhost:5199') + `/?q=${q}${id ? '&bird=' + id : ''}`); let last = ''; while (Date.now() - t < 45000 && !(await p.evaluate(() => window.__ready))) { const s = await p.evaluate(() => (document.querySelector('.loading')?.innerText || '').replace(/\s+/g, ' ')); if (s !== last) { last = s; console.log(Date.now() - t, s); } await p.waitForTimeout(60); }
+console.log('ready ms', Date.now() - t, 'programs', await p.evaluate(() => window.__bop.renderer.info.programs.length)); await Promise.race([b.close(), new Promise((r) => setTimeout(r, 3000))]); process.exit(0);

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>UI lab</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #lab { position: fixed; left: 50%; top: 2px; transform: translateX(-50%); z-index: 99; font: 12px monospace; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<select id="lab"></select>
+<script type="module">
+// Fake data harness. ?s=<state>&bird=eagle|hawk|owl. Without ?s a menu is shown.
+import { createUI } from '/src/ui/ui.js';
+import { buy, canBuy } from '/src/core/skills.js';
+
+const q = new URLSearchParams(location.search);
+const bird = q.get('bird') || 'eagle';
+const log = (window.calls = []);
+const rec = (name) => (...a) => { log.push([name, ...a]); };
+
+const saves = {
+  eagle: { points: 5, owned: ['v1', 'v2', 'v3', 's1', 'h1', 'h2', 'h3', 'h4', 'a1'], catches: 63, best: 940, bestDay: 6, perfects: 14 },
+  hawk: { points: 2, owned: ['a1', 's1'], catches: 11, best: 420, bestDay: 2, perfects: 1 },
+  owl: { points: 0, owned: [], catches: 0, best: 0, bestDay: 0, perfects: 0 },
+};
+
+const ui = createUI(document.getElementById('ui'), {
+  onPick: (id) => { rec('pick')(id); ui.hidePicker(id); ui.showHUD(id); },
+  onHover: rec('hover'), onResume: rec('resume'), onQuit: rec('quit'), onRestart: rec('restart'),
+  onBuy: (id) => { rec('buy')(id); if (buy(saves[bird], id)) ui.refreshSkills(saves[bird]); },
+  onSkills: (open) => { rec('skills')(open); if (open) ui.showSkills(saves[bird], bird); },
+  onReplay: () => { rec('replay')(); states.replay(); }, onReplayExit: () => { rec('replayExit')(); ui.showHUD(bird); },
+  onReplayCtl: (o) => { rec('ctl')(o); if ('play' in o) rs.playing = o.play; if ('rate' in o) rs.rate = o.rate; if ('seek' in o) rs.p = o.seek; if ('cam' in o) rs.cam = o.cam; if ('vision' in o) rs.vision = o.vision; },
+  onReplayDrag: rec('drag'), onMute: rec('mute'), onQuality: rec('quality'), onPause: () => { rec('pause')(); ui.showPause({ muted: false, quality: 'auto' }); },
+});
+window.ui = ui;
+
+/* painted stand-in for the 3D scene */
+const c = document.getElementById('c'), g = c.getContext('2d');
+const SCENES = {
+  eagle: ['#f7c56b', '#e2703f', '#1d5a63', '#0b2a30', '#fbe6ad'],
+  hawk: ['#ffd27a', '#e2842f', '#7a5a1c', '#2e2410', '#fff0c0'],
+  owl: ['#0d1440', '#27336e', '#aebbe6', '#4a5891', '#e8efff'],
+};
+function scene(id, x, y, w, h) {
+  const [s1, s2, g1, g2, sun] = SCENES[id];
+  g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip();
+  let gr = g.createLinearGradient(0, y, 0, y + h * 0.62); gr.addColorStop(0, s1); gr.addColorStop(1, s2);
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.fillStyle = sun; g.beginPath(); g.arc(x + w * 0.72, y + h * 0.3, Math.min(w, h) * 0.08, 0, 7); g.fill();
+  for (let l = 0; l < 3; l++) {
+    g.fillStyle = l === 2 ? g2 : g1; g.globalAlpha = 0.5 + l * 0.25;
+    g.beginPath(); g.moveTo(x, y + h);
+    for (let i = 0; i <= 24; i++) g.lineTo(x + (w * i) / 24, y + h * (0.56 + l * 0.11) - Math.abs(Math.sin(i * (1.7 + l) + l * 3)) * h * 0.06);
+    g.lineTo(x + w, y + h); g.fill();
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < 700; i++) {
+    const rx = x + ((i * 97.13) % 1000) / 1000 * w, ry = y + h * 0.62 + ((i * 61.7) % 1000) / 1000 * h * 0.4;
+    g.fillStyle = i % 3 ? 'rgba(255,240,200,.28)' : 'rgba(0,0,0,.3)'; g.fillRect(rx, ry, 2, 3 + (i % 9));
+  }
+  // a bird, mid third
+  const bx = x + w / 2, by = y + h * 0.4, k = Math.min(w, h * 0.7) * 0.34;
+  g.fillStyle = '#241710'; g.beginPath(); g.moveTo(bx, by);
+  g.bezierCurveTo(bx - k * 0.5, by - k * 0.5, bx - k, by - k * 0.3, bx - k * 1.15, by - k * 0.05);
+  g.quadraticCurveTo(bx - k * 0.4, by, bx - k * 0.1, by + k * 0.2);
+  g.lineTo(bx, by + k * 0.45); g.lineTo(bx + k * 0.1, by + k * 0.2);
+  g.quadraticCurveTo(bx + k * 0.4, by, bx + k * 1.15, by - k * 0.05);
+  g.bezierCurveTo(bx + k, by - k * 0.3, bx + k * 0.5, by - k * 0.5, bx, by); g.fill();
+  g.restore();
+}
+function paint() {
+  const d = Math.min(2, devicePixelRatio), W = innerWidth, H = innerHeight;
+  if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
+  g.setTransform(d, 0, 0, d, 0, 0);
+  const rects = ui.getPanelRects();
+  if (rects.length) for (const r of rects) scene(r.id, r.x, r.y, r.w, r.h);
+  else scene(bird, 0, 0, W, H);
+}
+
+/* states */
+const base = () => ({
+  energy: 72, energyMax: 100, stamina: 0.64, day: 3, catches: 7, toNext: 0.55, streak: 3, points: saves[bird].points, speed: 17.2, alt: 34,
+  prompt: null, perchable: false, perched: false, focus: 0, mode: 'fly', ability: 1, slow: 0, target: null, strike: null,
+});
+let live = null;
+const rs = { p: 0.42, playing: false, rate: 0.25, cam: 'director', vision: false };
+const hudState = (o) => { ui.showHUD(bird); live = { ...base(), ...o() }; ui.hud(live); };
+const at = (fx, fy) => ({ x: innerWidth * fx, y: innerHeight * fy });
+const reach = () => Math.max(30, Math.min(innerWidth, innerHeight) * 0.06);
+const strikeAt = (ring, err) => () => ({ mode: 'slow', slow: 1, strike: { ...at(0.5, 0.52), ax: innerWidth * 0.5 - (err > 0.5 ? 110 : 34), ay: innerHeight * 0.52 - (err > 0.5 ? 70 : 26), ring, window: 0.42, perfect: 0.17, err, reach: reach() } });
+const states = {
+  loading: () => ui.setLoading(Number(q.get('p') || 0.62), 'Filling the river'),
+  picker: () => ui.showPicker(saves),
+  hud: () => hudState(() => ({ prompt: 'Press [E] to perch', perchable: true })),
+  target: () => hudState(() => ({ focus: 0.8, target: { ...at(0.54, 0.45), dist: 48, alert: 0.4, hidden: false, onScreen: true, locked: true } })),
+  alert: () => hudState(() => ({ mode: 'dive', speed: 39, target: { ...at(0.46, 0.5), dist: 17, alert: 0.85, hidden: false, onScreen: true, locked: false } })),
+  offscreen: () => hudState(() => ({ target: { ...at(1.6, 0.1), dist: 130, alert: 0.1, hidden: false, onScreen: false, locked: false } })),
+  low: () => { hudState(() => ({ energy: 16, stamina: 0.15, streak: 0, ability: 0.4 })); },
+  strike: () => hudState(strikeAt(0.66, 0.9)),
+  strikenow: () => hudState(strikeAt(0.11, 0.12)),
+  strikemiss: () => hudState(strikeAt(0.3, 1.6)),
+  catch: () => { hudState(() => ({})); ui.catchCard({ grade: 'Perfect', prey: 'salmon', points: 240, energy: 28, timingMs: -34, offsetCm: 4, streak: 3 }); },
+  toast: () => { hudState(() => ({})); ui.toast('Day 4', 'The salmon run is thinner.', 'info'); ui.toast('Skill point earned', 'Open skills with K.', 'good'); ui.toast('Missed', 'The vole reached cover.', 'bad'); ui.hint('Hold [Shift] to focus. Press [Space] to dive.', 60000); },
+  skills: () => { hudState(() => ({})); ui.showSkills(saves[bird], bird); },
+  pause: () => { hudState(() => ({})); ui.showPause({ muted: false, quality: 'high' }); },
+  gameover: () => { hudState(() => ({ energy: 0 })); ui.showGameOver({ day: 5, catches: 19, best: 940, perfects: 4, points: 2 }); },
+  replay: () => { live = null; ui.hideHUD(); ui.showReplay({ duration: 3.8, impact: 0.64 }); ui.replayState(rs); },
+};
+const sel = document.getElementById('lab');
+if (q.get('s')) { sel.remove(); states[q.get('s')](); }
+else {
+  sel.append(...Object.keys(states).map((k) => new Option(k)));
+  sel.value = 'picker';
+  sel.onchange = () => { location.search = `?s=${sel.value}&bird=${bird}`; };
+  states.picker();
+}
+(function frame() {
+  paint();
+  if (live) ui.hud(live);
+  if (!document.querySelector('.replay[hidden]')) ui.replayState(rs);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

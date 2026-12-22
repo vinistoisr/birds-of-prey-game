@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Audio test</title>
+<link rel="icon" href="data:,">
+<style>
+  body { font: 14px system-ui; background: #14161c; color: #e8e6df; margin: 20px; }
+  button, select { font: inherit; margin: 3px; padding: 8px 12px; }
+  label { display: inline-block; margin: 6px 14px 6px 0; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<p>Click Start, then any sound. The sliders drive setFlight and heartbeat.</p>
+<button id="start">Start</button>
+<select id="bird"><option>eagle</option><option>hawk</option><option>owl</option><option value="">none</option></select>
+<button id="mute">Mute</button>
+<div id="sounds"></div>
+<div id="sliders"></div>
+<pre id="out"></pre>
+<script type="module">
+import { createAudio } from './audio.js';
+
+const NAMES = 'call flap launch perch bump dive slow strike splash grass snow catch perfect miss alarm leap pulse select unlock levelup gameover'.split(' ');
+const audio = createAudio();
+const shared = {};
+const $ = (id) => document.getElementById(id);
+const state = { speed: 10, dive: 0, focus: 0, slow: 0, perched: 0, heartbeat: 0 };
+
+$('start').onclick = () => { audio.init(); audio.setBird($('bird').value); };
+$('bird').onchange = () => audio.setBird($('bird').value);
+$('mute').onclick = () => audio.setMuted(!audio.muted);
+for (const n of NAMES) {
+  const b = document.createElement('button');
+  b.textContent = n;
+  b.onclick = () => audio.play(n);
+  $('sounds').append(b);
+}
+for (const k of Object.keys(state)) {
+  const l = document.createElement('label'), i = document.createElement('input');
+  i.type = 'range'; i.min = 0; i.max = k === 'speed' ? 50 : 1; i.step = 0.01; i.value = state[k];
+  i.oninput = () => { state[k] = +i.value; audio.setFlight(state); audio.heartbeat(state.heartbeat); };
+  l.append(k + ' ', i);
+  $('sliders').append(l);
+}
+
+// Offline render of one scenario; returns peak and rms of the loudest channel.
+async function render(bird, sec, run, extra = {}) {
+  const context = new OfflineAudioContext(2, 22050 * sec, 22050);
+  const a = createAudio({ context, buffers: shared, ...extra });
+  a.setBird(bird);
+  await a.init();
+  await a.ready;
+  run(a);
+  const out = await context.startRendering();
+  let peak = 0, rms = 0, bad = false;
+  for (let c = 0; c < out.numberOfChannels; c++) {
+    const d = out.getChannelData(c);
+    let sum = 0;
+    for (let i = 0; i < d.length; i++) {
+      if (!Number.isFinite(d[i])) bad = true;
+      peak = Math.max(peak, Math.abs(d[i]));
+      sum += d[i] * d[i];
+    }
+    rms = Math.max(rms, Math.sqrt(sum / d.length));
+  }
+  return { peak: +peak.toFixed(4), rms: +rms.toFixed(5), bad, files: a.files.length };
+}
+
+// group: a bird id renders every name for that bird; 'misc' covers beds, wind, muting and edge cases.
+window.runTests = async (group) => {
+  const res = {};
+  const quiet = { beds: false };
+  if (group !== 'misc') {
+    for (const n of NAMES) res[`${group}.${n}`] = await render(group, 2.5, (a) => a.play(n), quiet);
+    return res;
+  }
+  for (const bird of ['eagle', 'hawk', 'owl']) {
+    res[`${bird}.beds`] = await render(bird, 5, (a) => a._tick());
+    res[`${bird}.wind`] = await render(bird, 2, (a) => a.setFlight({ speed: 45, dive: 1 }), quiet);
+  }
+  res.heartbeat = await render(null, 2, (a) => { a.heartbeat(1); a._tick(); }, quiet);
+  res.muted = await render('eagle', 2, (a) => { a.setMuted(true); a.play('strike'); });
+  res.stress = await render('eagle', 3, (a) => {
+    a.setFlight({ speed: 50, dive: 1 }); a.heartbeat(1); a._tick();
+    for (const n of NAMES) a.play(n, { gain: 1.5 });
+  });
+  const early = createAudio();
+  early.play('call'); early.setFlight({ speed: 3 }); early.heartbeat(1); early.suspend(); early.resume();
+  res.beforeInit = { ok: early.context === null };
+  return res;
+};
+</script>
+</body>
+</html>

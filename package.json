@@ -1,0 +1,20 @@
+{
+  "name": "birds-of-prey",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5199 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --port 5198 --strictPort"
+  },
+  "dependencies": {
+    "@fontsource/alegreya-sc": "^5.3.1",
+    "@fontsource/cormorant": "^5.3.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "vite": "^8.4.5"
+  }
+}
