@@ -1,9 +1,9 @@
 // Shared build and skeleton work for the two furred animals: body from an implicit surface, ears and toes as tubes, IK legs.
 import * as THREE from 'three';
 import { mulberry, fbm, clamp, lerp, smooth, damp } from '../lib/noise.js';
-import { V, C, Builder, field, gradient, onSurface, surfaceNets, weights, makeBones, furMaterial, acquire, skinned } from './rig.js';
+import { V, C, Builder, field, gradient, onSurface, surfaceNets, weights, makeBones, furMaterial, skinDetail, acquire, skinned } from './rig.js';
 
-const SHELLS = { ultra: 18, high: 14, medium: 10, low: 6 };
+const SHELLS = { ultra: 18, high: 14, medium: 10, low: 5, mini: 4 };
 
 /** a tapered capsule or ellipsoid primitive; bone is a bone index */
 export const cap = (a, b, ra, rb, bone, k) => ({ a: V(...a), b: V(...b), ra, rb, bone, k });
@@ -29,7 +29,7 @@ export function buildMammal(spec, q) {
     into.vert(p, n, color, weights(prims, p, spec.soft), fur, comb);
   }
   for (let i = 0; i < net.tris.length; i += 3) into.tri(net.tris[i], net.tris[i + 1], net.tris[i + 2]); };
-  mesh(body, spec.cell); mesh(coat, spec.cell * 1.55);
+  mesh(body, spec.cell); mesh(coat, spec.cell * (spec.coatCell ?? 1.55));
   spec.details({ body, hard, hair, f, bi, rnd, prims });
   spec.details({ body: coat, hard: new Builder(), hair: new Builder(), f, bi, rnd: mulberry(spec.seed), prims });
   coat.furred();
@@ -37,13 +37,14 @@ export function buildMammal(spec, q) {
   // fit to the requested length and stand on the ground
   let zmin = 1e9, zmax = -1e9, ymin = 1e9;
   for (let i = 0; i < body.pos.length; i += 3) { const fl = body.fur[i / 3] * 0.6; zmin = Math.min(zmin, body.pos[i + 2] - fl); zmax = Math.max(zmax, body.pos[i + 2] + fl * 0.3); ymin = Math.min(ymin, body.pos[i + 1]); }
-  const s = spec.length / (zmax - zmin), off = V(0, -ymin * s, -((zmax + zmin) / 2) * s);
+  const s = spec.length / (zmax - zmin), off = V(0, -ymin * s, -(spec.originZ ?? (zmax + zmin) / 2) * s); // originZ: bind z that sits on the group origin
   for (const b of [body, hard, hair, coat]) b.scale(s, off);
   const bones = spec.bones.map(([name, parent, p]) => [name, parent, V(...p).multiplyScalar(s).add(off)]);
 
   const a2c = (q.msaa ?? 4) > 0, shells = SHELLS[q.tier] || 14;
   const skinMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: spec.skinRough ?? 0.85 });
-  const hardMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0 });
+  skinDetail(skinMat, { grain: spec.grain ?? 0.3, cell: (spec.grainCell ?? 0.0011) * s });
+  const hardMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.1, metalness: 0 });
   const hairMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, side: THREE.DoubleSide, emissive: spec.hairGlow ?? 0x000000 });
   const fur = furMaterial({ strand: spec.strand * s, a2c, ...spec.fur });
   const res = { bones, s, off, geo: { body: body.geometry(), shell: coat.geometry(true, shells), hard: hard.geometry(), hair: hair.geometry() }, mat: { skin: skinMat, hard: hardMat, hair: hairMat, fur } };
@@ -58,7 +59,7 @@ export function mammalInstance(key, spec, q) {
   const handle = acquire(`${key}-${q.tier}-${q.msaa}`, () => buildMammal(spec, q)), r = handle.res;
   const group = new THREE.Group(), rig = makeBones(r.bones);
   group.add(rig.root); group.updateMatrixWorld(true);
-  const skel = new THREE.Skeleton(rig.bones), R = spec.length * 1.1;
+  const skel = new THREE.Skeleton(rig.bones), R = spec.radius ?? spec.length * 1.1;
   skinned(r.geo.body, r.mat.skin, skel, rig.root, group, R);
   const shell = skinned(r.geo.shell, r.mat.fur, skel, rig.root, group, R, { solid: false });
   skinned(r.geo.hard, r.mat.hard, skel, rig.root, group, R);
@@ -102,6 +103,24 @@ export function makeLeg(rig, names, tip, s, off) {
       l.rotation.set(lowA - phiB - (upA - phiA), 0, 0);
       ft.rotation.set(footPitch - pitch - (lowA - phiB), 0, 0);
     },
+  };
+}
+
+/**
+ * One foot of a gait. t = cycle phase minus this foot's touchdown, duty = share of the cycle on the ground, half = half the stance travel.
+ * On the ground the foot moves back at exactly speed = 2 * half * freq / duty, so it does not slide. Writes {z, v (swing 0..1, or -1), u}.
+ */
+export function footStep(out, t, duty, half) {
+  t = ((t % 1) + 1) % 1;
+  if (t < duty) { out.u = t / duty; out.v = -1; out.z = half * (1 - 2 * out.u); return out; }
+  const v = (t - duty) / (1 - duty); out.u = 0; out.v = v; out.z = half * (2 * smooth(0, 1, v) - 1); return out;
+}
+/** hold a point of the trunk (the talon grip) still in animal space while the body struggles; G = point, set by calling ref() in the mean pose */
+export function makePin(group, root, bone, G) {
+  const local = V(), now = V(), target = V(...G);
+  return {
+    ref() { group.updateMatrixWorld(true); bone.worldToLocal(local.copy(target).applyMatrix4(group.matrixWorld)); },
+    hold(k) { group.updateMatrixWorld(true); group.worldToLocal(bone.localToWorld(now.copy(local))); root.position.addScaledVector(now.sub(target), -k); },
   };
 }
 

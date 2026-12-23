@@ -143,6 +143,34 @@ void main(){ vec3 box=vec3(34.,12.,34.);
   const pts = new THREE.Points(g, mat); pts.frustumCulled = false; return pts;
 }
 
+/** butterflies working the flower heads, wrapped around the camera and riding the ground height */
+export function createButterflies(q, U, rnd, grid, cell, half) {
+  const n = Math.round(12 + 70 * q.density);
+  const g = new THREE.InstancedBufferGeometry();
+  // two pairs of wings, x = span: fore wing and hind wing on each side
+  const v = []; for (const s of [-1, 1]) v.push(0, 0, .25, s * 1, 0, .75, s * .8, 0, .05, 0, 0, .25, s * .8, 0, .05, 0, 0, -.1, 0, 0, 0, s * .7, 0, -.12, s * .3, 0, -.7);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  const s = new Float32Array(n * 4); for (let i = 0; i < n * 4; i++) s[i] = rnd();
+  g.setAttribute('aS', new THREE.InstancedBufferAttribute(s, 4)); g.instanceCount = n;
+  const mat = new THREE.ShaderMaterial({
+    uniforms: U, side: THREE.DoubleSide,
+    vertexShader: /* glsl */`uniform float uTime, uFocusAmt; uniform highp sampler2D uHeight; attribute vec4 aS; varying vec3 vC;
+void main(){ float t=uTime*(.5+aS.w*.4)+aS.z*60.;
+ vec2 box=vec2(46.), p=aS.xy*box+vec2(sin(t*.7)+.5*sin(t*1.9+aS.x*9.), cos(t*.6)+.5*cos(t*2.3+aS.y*7.))*1.6;
+ p=mod(p-cameraPosition.xz+box*.5,box)-box*.5+cameraPosition.xz;
+ ivec2 i=ivec2(clamp((p+${half}.)/${cell}.,vec2(0.),vec2(${grid - 1}.)));
+ float y=texelFetch(uHeight,i,0).r+1.15+aS.z*.8+sin(t*3.1)*.22+sin(t*7.3)*.06;
+ float a=t*.6+sin(t*1.3)*1.5, flap=sin(uTime*(16.+aS.x*6.)+aS.w*40.)*1.1+.2;
+ vec3 l=vec3(position.x*cos(flap), abs(position.x)*sin(flap), position.z)*.2*(1.-uFocusAmt);
+ vec3 w=vec3(p.x+l.x*cos(a)+l.z*sin(a), y+l.y, p.y-l.x*sin(a)+l.z*cos(a));
+ vec3 c=aS.w<.45?vec3(1.5,1.05,.12):(aS.w<.75?vec3(1.25,.34,.03):vec3(.95,.92,1.05));
+ vC=c*mix(.16,1.,smoothstep(.95,.6,abs(position.x))*smoothstep(.0,.2,abs(position.x)))*(.75+.45*cos(flap));
+ gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
+    fragmentShader: /* glsl */`varying vec3 vC; void main(){ gl_FragColor=vec4(vC,1.); }`,
+  });
+  const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
+}
+
 /** a loose flock of distant birds wheeling against the sky */
 export function createFlock(U, rnd) {
   const n = 28;

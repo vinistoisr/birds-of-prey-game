@@ -15,7 +15,7 @@
 <body>
 <p>Click Start, then any sound. The sliders drive setFlight and heartbeat.</p>
 <button id="start">Start</button>
-<select id="bird"><option>eagle</option><option>hawk</option><option>owl</option><option value="">none</option></select>
+<select id="bird"><option>eagle</option><option>hawk</option><option>owl</option><option>harris</option><option value="">none</option></select>
 <button id="mute">Mute</button>
 <div id="sounds"></div>
 <div id="sliders"></div>
@@ -77,7 +77,7 @@ window.runTests = async (group) => {
     for (const n of NAMES) res[`${group}.${n}`] = await render(group, 2.5, (a) => a.play(n), quiet);
     return res;
   }
-  for (const bird of ['eagle', 'hawk', 'owl']) {
+  for (const bird of ['eagle', 'hawk', 'owl', 'harris']) {
     res[`${bird}.beds`] = await render(bird, 5, (a) => a._tick());
     res[`${bird}.wind`] = await render(bird, 2, (a) => a.setFlight({ speed: 45, dive: 1 }), quiet);
   }

@@ -6,13 +6,14 @@ import { mulberry, clamp } from '../lib/noise.js';
 const BASE = import.meta.env.BASE_URL;
 const FILES = ['eagle1', 'eagle2', 'hawk1', 'hawk2', 'owl1', 'owl2', 'wolf', 'wing1', 'wing2', 'flap1', 'flap2',
   'squeak1', 'squeak2', 'splash1', 'splash2', 'grass1', 'grass2', 'rustle', 'snow1', 'snow2', 'step',
-  'wind', 'amb-river', 'amb-meadow', 'amb-winter'];
+  'harris1', 'harris2', 'rattle', 'sand1', 'sand2', 'thunder', 'wind', 'amb-river', 'amb-meadow', 'amb-winter', 'amb-desert'];
 const LOOPED = /^(wind|amb-)/;
 
 const BIRDS = {
   eagle: { amb: 'amb-river', ambGain: 0.5, verb: 'valley', wind: 1, wings: ['wing1', 'wing2'], flapRate: 0.9, flapGain: 0.5, far: ['eagle'] },
   hawk: { amb: 'amb-meadow', ambGain: 0.8, verb: 'valley', wind: 0.9, wings: ['flap1', 'flap2'], flapRate: 0.8, flapGain: 0.2, far: ['hawk'], foot: 'rustle' },
   owl: { amb: 'amb-winter', ambGain: 0.26, verb: 'forest', wind: 0.5, wings: ['wing1', 'wing2'], flapRate: 0.75, flapGain: 0.05, far: ['owl', 'owl', 'wolf'], foot: 'step' },
+  harris: { amb: 'amb-desert', ambGain: 0.55, verb: 'valley', wind: 0.95, wings: ['flap1', 'flap2'], flapRate: 0.78, flapGain: 0.2, far: ['thunder', 'harris', 'thunder'], foot: 'rustle' },
 };
 
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -136,7 +137,8 @@ export function createAudio(opts = {}) {
   const note = (dest, t, midi, peak = 0.09) => { tone(dest, t, mtof(midi), mtof(midi), peak, 0.012, 0.5); tone(dest, t, mtof(midi + 12), mtof(midi + 12), peak * 0.18, 0.008, 0.22); };
 
   // ---------- sounds ----------
-  const animalCall = (kind, dest, t, rate) => sample(dest, kind === 'wolf' ? 'wolf' : kind + (rnd() < 0.5 ? 1 : 2), t, rate * rr(0.97, 1.03));
+  const ONE = { wolf: 1, thunder: 2.4 }; // a single recording each, with its level
+  const animalCall = (kind, dest, t, rate) => sample(dest, ONE[kind] ? kind : kind + (rnd() < 0.5 ? 1 : 2), t, rate * rr(0.97, 1.03), ONE[kind] || 1);
   const wingbeat = (dest, t, rate, gain) => { const s = spec(); sample(dest, pick(s.wings), t, s.flapRate * rate * rr(0.88, 1.12), s.flapGain * gain * rr(0.75, 1)); };
   const scurry = (dest, t, n, gain) => { for (let i = 0; i < n; i++) footfall(dest, t + i * rr(0.09, 0.15), gain); };
   function footfall(dest, t, gain) {
@@ -158,6 +160,7 @@ export function createAudio(opts = {}) {
     splash(o, t) { const v = voice(o, sfx, 0.12); sample(v, pick(['splash1', 'splash2']), t, o.rate * rr(0.9, 1.05), 0.5); thump(v, t, 0.18); },
     grass(o, t) { const v = voice(o, sfx, 0.04); sample(v, pick(['grass1', 'grass2']), t, o.rate * rr(0.95, 1.12), 0.6); thump(v, t, 0.3); },
     snow(o, t) { const v = voice(o, sfx, 0.06); sample(v, pick(['snow1', 'snow2']), t, o.rate * rr(0.9, 1.08), 0.75); thump(v, t, 0.2); },
+    sand(o, t) { const v = voice(o, sfx, 0.05); sample(v, pick(['sand1', 'sand2']), t, o.rate * rr(0.85, 1), 0.85, 0.05); sample(v, 'rustle', t + 0.05, 0.9, 0.3); thump(v, t, 0.28); },
     catch(o, t) { note(voice(o, direct, 0.1), t + 0.16, 64); },
     perfect(o, t) { const v = voice(o, direct, 0.15); note(v, t + 0.16, 64); note(v, t + 0.29, 71); },
     miss() { /* the splash, grass or snow on its own says it */ },
@@ -165,7 +168,8 @@ export function createAudio(opts = {}) {
     alarm(o, t) {
       const v = voice(o, sfx, 0.06);
       if (bird === 'eagle') sample(v, 'splash2', t, 1.5 * rr(0.95, 1.1), 0.2, 0, 0.5);
-      else { scurry(v, t, 5, bird === 'owl' ? 0.5 : 0.7); if (bird === 'hawk') sample(v, pick(['squeak1', 'squeak2']), t, rr(0.95, 1.1), 0.22); }
+      else if (o.kind === 'sidewinder') sample(v, 'rattle', t, rr(0.96, 1.06), 0.4);
+      else { scurry(v, t, 5, bird === 'owl' ? 0.5 : 0.7); if (bird === 'hawk' || bird === 'harris') sample(v, pick(['squeak1', 'squeak2']), t, rr(0.95, 1.1), 0.22); }
     },
     leap(o, t) { sample(voice(o, sfx, 0.12), pick(['splash1', 'splash2']), t, 1.35 * rr(0.92, 1.1), 0.35); },
     pulse(o, t) { gust(voice(o, direct, 0.4), t, 1, 0.45, 1.1, 250, 1500); },

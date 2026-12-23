@@ -1,10 +1,10 @@
 // Spawning male sockeye salmon (Oncorhynchus nerka): humped crimson body, olive green head, hooked kype, golden eye.
 import * as THREE from 'three';
 import { mulberry, fbm, vnoise, clamp, lerp, smooth, damp } from '../lib/noise.js';
-import { V, C, Builder, makeBones, acquire, skinned } from './rig.js';
+import { V, C, Builder, makeBones, skinDetail, acquire, skinned } from './rig.js';
 
 const LEN = 0.75, NOSE = 0.375;
-const seeds = mulberry(77), PECS = [['pecL', 1, 2], ['pecR', -1, 2]];
+const seeds = mulberry(77), PECS = [['pecL', 1], ['pecR', -1]];
 const NB = 13, ZB = Array.from({ length: NB }, (_, i) => 0.30 - (i / (NB - 1)) * 0.63); // spine bone stations, head to tail
 /** linear blend between the two nearest spine bones */
 function spineW(z) {
@@ -27,6 +27,9 @@ function prof(s) {
 /** gill cover trailing edge: distance from snout as a function of v (0 back, 1 belly) */
 const opercle = (v) => 0.158 + 0.030 * Math.sin(clamp((v - 0.18) / 0.78) * Math.PI) - 0.02 * smooth(0.8, 1, v);
 const EYE_S = 0.064, EYE_Y = 0.013;
+// bones after the spine: jaw, pectorals, gill covers, dorsal and tail fin membranes
+const JAW = NB, PEC_L = NB + 1, OP_L = NB + 3, DORSAL = NB + 5, TAIL = NB + 6;
+const GRIP_Z = -0.0375; // where the talons hold, in body space
 /** point on the body surface: s from snout, a around (0 top, PI belly), sculpted gill cover, jaw and eye socket */
 function surf(s, a, out, lift = 0) {
   const [top, bot, w] = prof(s), cy = (top + bot) / 2, hh = (top - bot) / 2, ca = Math.cos(a), sa = Math.sin(a), v = a <= Math.PI ? a / Math.PI : 2 - a / Math.PI;
@@ -43,7 +46,7 @@ function surf(s, a, out, lift = 0) {
 function skinTextures(tw) {
   const th = tw / 2, col = new Uint8ClampedArray(tw * th * 4), rm = new Uint8ClampedArray(tw * th * 4), hgt = new Float32Array(tw * th), nrm = new Uint8ClampedArray(tw * th * 4);
   const rgb = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-  const red = rgb('#b51d18'), deep = rgb('#7e1216'), bright = rgb('#d93a22'), pink = rgb('#c4655a'), olive = rgb('#5d7238'), dolive = rgb('#27391f'), jaw = rgb('#c9c4ae'), lime = rgb('#8a9450'), dusk = rgb('#4a4a30');
+  const red = rgb('#a82a22'), deep = rgb('#4e1a20'), bright = rgb('#c94a2c'), pink = rgb('#b8786a'), olive = rgb('#5c7040'), dolive = rgb('#1f2e1e'), jaw = rgb('#c6c2ae'), lime = rgb('#86905a'), dusk = rgb('#3f3f2c'), brick = rgb('#80241c'), rose = rgb('#b4574e'), slate = rgb('#2c2a22');
   const mix = (c, d, t) => { if (t <= 0) return; const k = Math.min(1, t); c[0] += (d[0] - c[0]) * k; c[1] += (d[1] - c[1]) * k; c[2] += (d[2] - c[2]) * k; };
   const rnd = mulberry(7), c = [0, 0, 0];
   for (let py = 0; py < th; py++) {
@@ -52,10 +55,12 @@ function skinTextures(tw) {
       const s = ((px + 0.5) / tw) * SEND, i = py * tw + px, [top, bot] = prof(s), arc = v * (top - bot) * 1.35;
       const n1 = fbm(s * 40, v * 9, 4), n2 = fbm(s * 190 + 7, v * 46, 3);
       c[0] = red[0]; c[1] = red[1]; c[2] = red[2];
-      mix(c, deep, smooth(0.35, 0.05, v) * 0.75 + (n1 - 0.5) * 1.4); mix(c, bright, smooth(0.45, 0.62, v) * smooth(0.9, 0.7, v) * 0.6 + (fbm(s * 22 + 9, v * 6, 3) - 0.55) * 1.6);
-      mix(c, pink, smooth(0.78, 0.97, v) * 0.85); mix(c, dusk, smooth(0.56, 0.64, s) * 0.75); mix(c, dolive, smooth(0.13, 0.0, v) * 0.55);
+      const n3 = fbm(s * 13 + 4, v * 3.2 + 2, 4), n4 = fbm(s * 75 + 1, v * 21, 3);
+      mix(c, brick, smooth(0.42, 0.66, n3)); mix(c, rose, smooth(0.52, 0.72, fbm(s * 19 + 40, v * 5.5, 4)) * 0.7 * smooth(0.3, 0.6, v));
+      mix(c, deep, smooth(0.40, 0.08, v) * 0.85 + (n1 - 0.5) * 1.2); mix(c, bright, smooth(0.45, 0.62, v) * smooth(0.9, 0.7, v) * 0.5 + (fbm(s * 22 + 9, v * 6, 3) - 0.55) * 1.6); mix(c, slate, smooth(0.22, 0.02, v + (n4 - 0.5) * 0.14) * 0.8);
+      mix(c, pink, smooth(0.76, 0.97, v + (n4 - 0.5) * 0.18) * 0.9); mix(c, dusk, smooth(0.54, 0.64, s + (n4 - 0.5) * 0.05) * 0.8); mix(c, dolive, smooth(0.13, 0.0, v) * 0.55);
       // head
-      const edge = opercle(v) + (n1 - 0.5) * 0.022, head = smooth(edge + 0.014, edge - 0.008, s);
+      const edge = opercle(v) + (n1 - 0.5) * 0.04, head = smooth(edge + 0.045, edge - 0.018, s + (n4 - 0.5) * 0.035);
       if (head > 0) {
         const h = olive.slice(); mix(h, dolive, smooth(0.34, 0.12, v) + (n1 - 0.55) * 1.8); mix(h, lime, smooth(0.35, 0.55, v) * smooth(0.8, 0.6, v) * 0.55);
         mix(h, jaw, smooth(0.66, 0.84, v + (n2 - 0.5) * 0.12)); mix(h, jaw, smooth(0.022, 0.004, s) * 0.3); mix(h, red, smooth(0.11, 0.19, s) * smooth(0.45, 0.65, v) * smooth(0.82, 0.7, v) * 0.5);
@@ -63,7 +68,7 @@ function skinTextures(tw) {
       }
       const k = 0.86 + n2 * 0.28; c[0] *= k; c[1] *= k; c[2] *= k;
       // scales: overlapping rows, none on the head
-      let z = 0, rough = 0.3, metal = 0.18;
+      let z = 0, rough = 0.34, metal = 0.2;
       const sc = 0.0064, row = Math.floor(arc / (sc * 0.8)), sx = s / sc + (row & 1) * 0.5;
       let best = -1, id = 0, rr = 0;
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
@@ -74,9 +79,11 @@ function skinTextures(tw) {
       const scaled = (1 - head) * smooth(0.62, 0.585, s);
       if (best >= 0 && scaled > 0) {
         const j = vnoise(id * 0.37, id * 0.11);
-        z = scaled * (0.9 * (s / sc - best + 0.75) - smooth(0.78, 1, rr) * 0.6);
+        z = scaled * (1.25 * (s / sc - best + 0.75) - smooth(0.74, 1, rr) * 0.9);
         const tone = 1 + scaled * ((j - 0.5) * 0.34 - smooth(0.72, 1, rr) * 0.22 + smooth(0.6, 0.1, rr) * 0.06); c[0] *= tone; c[1] *= tone; c[2] *= tone;
-        rough += (j - 0.5) * 0.2; metal += (j - 0.4) * 0.2;
+        rough += (j - 0.5) * 0.3; metal += (j - 0.4) * 0.35;
+        const glint = scaled * smooth(0.72, 0.95, vnoise(id * 1.7, id * 0.53)) * smooth(0.85, 0.3, rr) * smooth(0.2, 0.45, v);
+        if (glint > 0) { c[0] += (228 - c[0]) * glint * 0.3; c[1] += (170 - c[1]) * glint * 0.3; c[2] += (150 - c[2]) * glint * 0.3; rough -= glint * 0.16; metal += glint * 0.3; }
       }
       // lateral line
       const ll = v - (0.46 - 0.05 * smooth(0.16, 0.45, s) + 0.06 * smooth(0.45, 0.62, s));
@@ -91,8 +98,8 @@ function skinTextures(tw) {
         c[0] *= 1 - mouth * 0.75; c[1] *= 1 - mouth * 0.75; c[2] *= 1 - mouth * 0.75; z -= mouth * 2;
         if (head > 0.5) { z += (n2 - 0.5) * 0.5; rough += 0.04; metal *= 0.6; }
       }
-      // sparse freckles on the back and crown
-      { const f = 1 - 0.5 * smooth(0.74, 0.86, vnoise(s * 330, v * 95)) * smooth(0.34, 0.12, v); c[0] *= f; c[1] *= f; c[2] *= f; }
+      // spots on the back and crown, a few down the flank
+      { const f = 1 - 0.75 * smooth(0.66, 0.80, vnoise(s * 165, v * 44)) * smooth(0.40, 0.14, v) - 0.35 * smooth(0.80, 0.90, vnoise(s * 300 + 5, v * 90)) * smooth(0.75, 0.4, v); c[0] *= f; c[1] *= f; c[2] *= f; }
       col[i * 4] = c[0]; col[i * 4 + 1] = c[1]; col[i * 4 + 2] = c[2]; col[i * 4 + 3] = 255; hgt[i] = z;
       rm[i * 4] = 0; rm[i * 4 + 1] = clamp(rough) * 255; rm[i * 4 + 2] = clamp(metal) * 255; rm[i * 4 + 3] = 255;
     }
@@ -108,12 +115,12 @@ function skinTextures(tw) {
 }
 
 /** fin atlas: membrane with branching rays; u across the rays, v from root to edge */
-function finTexture() {
-  const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), rnd = mulberry(19);
-  const gr = g.createLinearGradient(0, N, 0, 0); gr.addColorStop(0, 'rgba(150,34,24,1)'); gr.addColorStop(0.5, 'rgba(128,28,22,.82)'); gr.addColorStop(1, 'rgba(48,30,24,.66)'); g.fillStyle = gr; g.fillRect(0, 0, N, N);
+function finTexture(size) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'), rnd = mulberry(19); const N = 512; g.scale(size / N, size / N);
+  const gr = g.createLinearGradient(0, N, 0, 0); gr.addColorStop(0, 'rgba(142,42,30,.96)'); gr.addColorStop(0.45, 'rgba(150,46,32,.58)'); gr.addColorStop(1, 'rgba(70,44,34,.42)'); g.fillStyle = gr; g.fillRect(0, 0, N, N);
   for (let i = 0; i < 17; i++) {
     const x = ((i + 0.5) / 17) * N + (rnd() - 0.5) * 5;
-    const ray = (x0, y0, x1, y1, w) => { g.lineCap = 'round'; g.strokeStyle = 'rgba(50,14,10,.9)'; g.lineWidth = w + 1.6; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.strokeStyle = 'rgba(214,110,70,.95)'; g.lineWidth = w * 0.55; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
+    const ray = (x0, y0, x1, y1, w) => { g.lineCap = 'round'; g.strokeStyle = 'rgba(50,14,10,.9)'; g.lineWidth = w + 1.6; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.strokeStyle = 'rgba(226,132,86,.97)'; g.lineWidth = w * 0.55; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); };
     ray(x, N, x, N * 0.5, 8); ray(x, N * 0.5, x - 7, N * 0.24, 4.6); ray(x, N * 0.5, x + 7, N * 0.24, 4.6); for (const d of [-11, -4, 4, 11]) ray(x + Math.sign(d) * 7, N * 0.24, x + d, 0, 2.6);
     g.fillStyle = 'rgba(40,10,8,.45)'; for (let k = 1; k < 16; k++) g.fillRect(x - 5, N - (k * N) / 16, 10, 1.6);
   }
@@ -135,7 +142,11 @@ function buildGeometry() {
     surf(Math.min(SEND, s + 0.002), a, pa); surf(Math.max(0, s - 0.002), a, pb); du.subVectors(pa, pb); surf(s, a + 0.03, pa); surf(s, a - 0.03, pb); dv.subVectors(pa, pb);
     n.crossVectors(du, dv).normalize(); if (n.x * Math.sin(a) + n.y * Math.cos(a) < 0) n.negate();
     if (i === 0) n.set(0, 0, 1);
-    return body.vert(p, n, white, spineW(p.z), 0, null, s / SEND, a <= Math.PI ? a / Math.PI : 2 - a / Math.PI);
+    const v = a <= Math.PI ? a / Math.PI : 2 - a / Math.PI, op = opercle(v);
+    let w = spineW(p.z);
+    const g = s < op + 0.001 && a > 0 && a < Math.PI * 2 ? smooth(0.105, op - 0.012, s) * smooth(0.18, 0.4, v) * smooth(0.97, 0.8, v) : 0;
+    if (g > 0.01) w = [[OP_L + (Math.sin(a) > 0 ? 0 : 1), g], ...w.map((q) => [q[0], q[1] * (1 - g)])];
+    return body.vert(p, n, white, w, 0, null, s / SEND, v);
   });
   // nose and tail caps
   for (const [s, nz] of [[0, 1], [SEND, -1]]) {
@@ -143,7 +154,6 @@ function buildGeometry() {
     body.grid(1, NA, (i, j) => { surf(s, (j / NA) * Math.PI * 2, p); if (i) p.copy(c).z += nz * 0.001; return body.vert(p, V(0, 0, nz), white, spineW(p.z), 0, null, s / SEND, j / NA < 0.5 ? (j / NA) * 2 : 2 - (j / NA) * 2); });
   }
   // lower jaw with the upturned kype
-  const JAW = NB;
   { const L = [[0.135, -0.032, 0.020, 0.024], [0.100, -0.030, 0.017, 0.020], [0.065, -0.027, 0.0125, 0.0140], [0.036, -0.028, 0.0092, 0.0092], [0.018, -0.027, 0.0076, 0.0074], [0.009, -0.021, 0.0062, 0.0058], [0.006, -0.013, 0.0030, 0.0030]];
     const M = 30, pts = (t) => { const f = t * (L.length - 1), i = Math.min(L.length - 2, Math.floor(f)), u = f - i, g = (k) => L[clamp(k, 0, L.length - 1)]; return [0, 1, 2, 3].map((j) => cr(g(i - 1)[j], g(i)[j], g(i + 1)[j], g(i + 2)[j], u)); };
     body.grid(M + 1, 28, (i, j) => {
@@ -192,47 +202,52 @@ function buildGeometry() {
   }
   // fins: root curve and edge curve, rays run from root to edge
   const lineAt = (pts, t, out) => { const f = t * (pts.length - 1), i = Math.min(pts.length - 2, Math.floor(f)), u = f - i, g = (k) => pts[clamp(k, 0, pts.length - 1)], a = g(i - 1), b = g(i), c = g(i + 1), d = g(i + 2); return out.set(cr(a.x, b.x, c.x, d.x, u), cr(a.y, b.y, c.y, d.y, u), cr(a.z, b.z, c.z, d.z, u)); };
-  const fin = (root, edge, bones, { u0 = 0, u1 = 1, tint = '#ffffff', nx = V(1, 0, 0), thick = 0.0012 } = {}) => {
+  const fin = (root, edge, bones, { u0 = 0, u1 = 1, tint = '#ffffff', nx = V(1, 0, 0), thick = 0.0012, flap = null } = {}) => {
     const R = root.map((q) => V(...q)), E = edge.map((q) => V(...q)), col = C(tint), a = V(), b = V();
     fins.grid(10, 30, (i, j) => {
       const t = j / 30, k = i / 10; lineAt(R, t, a); lineAt(E, t, b); p.lerpVectors(a, b, k);
       p.addScaledVector(nx, (Math.sin(t * 40) * thick + Math.sin(k * 2.4 + t * 3) * 0.0035) * k);
-      return fins.vert(p, nx, col, bones ? bones(p, k) : spineW(p.z), 0, null, lerp(u0, u1, t), k);
+      let w = bones ? bones(p, k) : spineW(p.z);
+      if (flap != null && k > 0) w = [[flap, k], ...w.map((q) => [q[0], q[1] * (1 - k)])];
+      return fins.vert(p, nx, col, w, 0, null, lerp(u0, u1, t), k);
     });
   };
   const top = (s) => prof(s)[0] - 0.006, bot = (s) => prof(s)[1] + 0.006, Z = (s) => NOSE - s;
   // dorsal
-  fin([[0, top(0.30), Z(0.30)], [0, top(0.345), Z(0.345)], [0, top(0.39), Z(0.39)]], [[0, 0.140, Z(0.314)], [0, 0.171, Z(0.340)], [0, 0.160, Z(0.366)], [0, 0.130, Z(0.392)], [0, 0.112, Z(0.428)]], null);
+  fin([[0, top(0.30), Z(0.30)], [0, top(0.345), Z(0.345)], [0, top(0.39), Z(0.39)]], [[0, 0.140, Z(0.314)], [0, 0.171, Z(0.340)], [0, 0.160, Z(0.366)], [0, 0.130, Z(0.392)], [0, 0.112, Z(0.428)]], null, { flap: DORSAL });
   // adipose: small fleshy lobe
   fin([[0, top(0.515), Z(0.515)], [0, top(0.545), Z(0.545)]], [[0, 0.048, Z(0.522)], [0, 0.061, Z(0.540)], [0, 0.068, Z(0.558)], [0, 0.064, Z(0.571)], [0, 0.050, Z(0.566)], [0, 0.040, Z(0.556)]], null, { u0: 0.02, u1: 0.06, tint: '#c07060', thick: 0 });
   // anal
   fin([[0, bot(0.465), Z(0.465)], [0, bot(0.53), Z(0.53)]], [[0, -0.086, Z(0.478)], [0, -0.108, Z(0.500)], [0, -0.094, Z(0.522)], [0, -0.072, Z(0.543)], [0, -0.060, Z(0.565)]], null, { u0: 0.1, u1: 0.75 });
   // caudal: forked, both lobes in one sweep
   fin([[0, 0.028, Z(0.625)], [0, 0.010, Z(0.650)], [0, -0.010, Z(0.650)], [0, -0.028, Z(0.625)]],
-    [[0, 0.108, Z(0.742)], [0, 0.072, Z(0.738)], [0, 0.032, Z(0.710)], [0, 0.000, Z(0.697)], [0, -0.030, Z(0.710)], [0, -0.068, Z(0.738)], [0, -0.096, Z(0.750)]], null, { thick: 0.0018 });
+    [[0, 0.108, Z(0.742)], [0, 0.072, Z(0.738)], [0, 0.032, Z(0.710)], [0, 0.000, Z(0.697)], [0, -0.030, Z(0.710)], [0, -0.068, Z(0.738)], [0, -0.096, Z(0.750)]], null, { thick: 0.0018, flap: TAIL });
   // pelvic pair with axillary process
   for (const sx of [1, -1]) fin([[0.016 * sx, -0.070, Z(0.345)], [0.013 * sx, -0.068, Z(0.375)]], [[0.033 * sx, -0.100, Z(0.375)], [0.044 * sx, -0.115, Z(0.405)], [0.035 * sx, -0.103, Z(0.422)], [0.018 * sx, -0.078, Z(0.412)]], null, { u0: 0.15, u1: 0.6, nx: V(0.75 * sx, 0.66, 0) });
   // pectorals on their own bones
-  for (const [sx, bone] of [[1, NB + 1], [-1, NB + 2]]) fin([[0.031 * sx, -0.043, Z(0.175)], [0.030 * sx, -0.063, Z(0.195)]], [[0.060 * sx, -0.054, Z(0.222)], [0.078 * sx, -0.070, Z(0.262)], [0.070 * sx, -0.087, Z(0.272)], [0.052 * sx, -0.087, Z(0.252)], [0.033 * sx, -0.074, Z(0.222)]], () => [[bone, 1]], { u0: 0.1, u1: 0.8, nx: V(0.8 * sx, 0.3, 0.5).normalize() });
+  for (const [sx, bone] of [[1, PEC_L], [-1, PEC_L + 1]]) fin([[0.031 * sx, -0.043, Z(0.175)], [0.030 * sx, -0.063, Z(0.195)]], [[0.060 * sx, -0.054, Z(0.222)], [0.078 * sx, -0.070, Z(0.262)], [0.070 * sx, -0.087, Z(0.272)], [0.052 * sx, -0.087, Z(0.252)], [0.033 * sx, -0.074, Z(0.222)]], () => [[bone, 1]], { u0: 0.1, u1: 0.8, nx: V(0.8 * sx, 0.3, 0.5).normalize() });
   return { body, hard, fins };
 }
 
 function build(q) {
   const { body, hard, fins } = buildGeometry();
-  const T = skinTextures(q.tier === 'ultra' ? 2048 : (q.tex || 2048) >= 2048 ? 1536 : 1024), finTex = finTexture(), a2c = (q.msaa ?? 4) > 0;
-  const skin = new THREE.MeshPhysicalMaterial({ map: T.map, normalMap: T.normalMap, normalScale: new THREE.Vector2(1, -1), roughnessMap: T.rm, metalnessMap: T.rm, roughness: 1, metalness: 1, vertexColors: true, clearcoat: 0.55, clearcoatRoughness: 0.18, iridescence: 0.28, iridescenceIOR: 1.35, iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 420, emissive: 0x2a0402, side: THREE.DoubleSide });
+  const tw = { ultra: 2048, high: 1536, medium: 1024, low: 768, mini: 512 }[q.tier] || 1024, small = q.tier === 'low' || q.tier === 'mini';
+  const T = skinTextures(tw), finTex = finTexture(small ? 256 : 512), a2c = (q.msaa ?? 4) > 0;
+  const skin = new THREE.MeshPhysicalMaterial({ map: T.map, normalMap: T.normalMap, normalScale: new THREE.Vector2(1.25, -1.25), roughnessMap: T.rm, metalnessMap: T.rm, roughness: 1, metalness: 1, vertexColors: true, clearcoat: 0.8, clearcoatRoughness: 0.11, iridescence: 0.34, iridescenceIOR: 1.35, iridescenceThicknessMinimum: 220, iridescenceThicknessMaximum: 420, emissive: 0x160201, side: THREE.DoubleSide });
   const hardM = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.03 });
-  const finM = new THREE.MeshStandardMaterial({ map: finTex, vertexColors: true, roughness: 0.34, side: THREE.DoubleSide, transparent: true, alphaTest: 0.08, emissive: 0xffffff, emissiveMap: finTex, emissiveIntensity: 0.16, forceSinglePass: true });
+  const finM = skinDetail(new THREE.MeshStandardMaterial({ map: finTex, vertexColors: true, roughness: 0.28, side: THREE.DoubleSide, transparent: true, alphaTest: 0.08, emissive: 0xffffff, emissiveMap: finTex, emissiveIntensity: 0.05, forceSinglePass: true }), { thin: 1, tint: [1.0, 0.6, 0.4] });
   const res = { geo: { body: body.geometry(), hard: hard.geometry(), fins: fins.geometry() }, mat: { skin, hard: hardM, fins: finM } };
   res.owned = [...Object.values(res.geo), ...Object.values(res.mat), ...Object.values(T), finTex];
   return res;
 }
 
 export function createSalmon(q) {
-  const handle = acquire(`salmon-${q.tier}-${q.tex}-${q.msaa}`, () => build(q)), r = handle.res;
+  const handle = acquire(`salmon-${q.tier}-${q.msaa}`, () => build(q)), r = handle.res;
   const defs = [['s0', null, V(0, 0, ZB[0])]];
   for (let i = 1; i < NB; i++) defs.push(['s' + i, 's0', V(0, 0, ZB[i])]);
-  defs.push(['jaw', 's0', V(0, -0.026, NOSE - 0.13)], ['pecL', 's0', V(0.031, -0.052, NOSE - 0.185)], ['pecR', 's0', V(-0.031, -0.052, NOSE - 0.185)]);
+  const top = (z) => prof(NOSE - z)[0];
+  defs.push(['jaw', 's0', V(0, -0.026, NOSE - 0.13)], ['pecL', 's0', V(0.031, -0.052, NOSE - 0.185)], ['pecR', 's0', V(-0.031, -0.052, NOSE - 0.185)],
+    ['opL', 's0', V(0.030, 0, NOSE - 0.108)], ['opR', 's0', V(-0.030, 0, NOSE - 0.108)], ['dorsal', 's0', V(0, top(NOSE - 0.345) - 0.006, NOSE - 0.345)], ['tailfin', 's0', V(0, 0, NOSE - 0.645)]);
   const rig = makeBones(defs), group = new THREE.Group(), pivot = new THREE.Group(); group.add(pivot); pivot.add(rig.root);
   // every bone is placed directly in body space each frame, so hang them all from the pivot
   for (const b of rig.bones) { pivot.add(b); b.position.copy(b.userData.bind); }
@@ -242,34 +257,69 @@ export function createSalmon(q) {
   skinned(r.geo.hard, r.mat.hard, skel, rig.root, pivot, LEN);
   const finMesh = skinned(r.geo.fins, r.mat.fins, skel, rig.root, pivot, LEN, { solid: false, cast: true });
 
-  const x = new Float32Array(NB), y = new Float32Array(NB);
-  let phase = seeds() * 6, time = seeds() * 30, spd = 0.5, turn = 0, leap = 0, caught = 0, still = 0, dead = false;
+  const x = new Float32Array(NB), y = new Float32Array(NB), B = rig.by;
+  const off = new THREE.Vector3(), off2 = new THREE.Vector3();
+  /** carry a bone on a spine bone, keeping its bind offset from it */
+  // the same blend of two spine bones that the skin around it uses, so nothing pokes through when the body bends
+  const ride = (b) => {
+    const w = b.userData.w, h = rig.bones[w[0][0]], n = rig.bones[w[1] ? w[1][0] : w[0][0]], t = w[1] ? w[1][1] : 0;
+    off.copy(b.userData.bind); off.z -= ZB[w[0][0]]; off.applyQuaternion(h.quaternion).add(h.position);
+    off2.copy(b.userData.bind); off2.z -= ZB[w[1] ? w[1][0] : w[0][0]]; off2.applyQuaternion(n.quaternion).add(n.position);
+    b.position.lerpVectors(off, off2, t); b.quaternion.slerpQuaternions(h.quaternion, n.quaternion, t); return b;
+  };
+  for (const b of [B.jaw, B.pecL, B.pecR, B.opL, B.opR, B.dorsal, B.tailfin]) b.userData.w = spineW(b.userData.bind.z);
+  B.jaw.userData.w = [[0, 1]];
+  let phase = seeds() * 6, time = seeds() * 30, spd = 0.5, turn = 0, leap = 0, still = 0, flee = 0, ct = 0, lt = 0, caught = 0, held = false, leaping = false, dead = false;
+  let fight = 0, limp = 0, arc = 0, hang = 0, sway = 0;
+  /** side to side offset of the spine: a wave that starts small behind the head and grows to the tail */
+  const wave = (z, amp, k) => { const u = clamp((NOSE - z) / LEN); return Math.sin(u * k - phase) * (0.0035 - 0.014 * u + 0.098 * u * u) * amp * LEN; };
+  /** slow bend from turning or struggling (side to side), and the arch or hang (up and down) */
+  const curve = (z) => turn * 0.24 * z * z + caught * (fight * 0.9 * Math.sin(time * 12) + limp * 0.14 * sway) * z * z;
+  const lift = (z) => (arc - hang) * z * z + fight * 0.012 * Math.sin((NOSE - z) * 7 - time * 17) * ((NOSE - z) / LEN);
   function update(dt, st) {
     time += dt; const state = st.state || 'move';
+    // both clocks restart on entry only, so the pose eases out instead of jumping when the state ends
+    const isHeld = state === 'caught', isLeap = state === 'leap';
+    ct = isHeld && !held ? 0 : ct + dt; lt = isLeap && !leaping ? 0 : lt + dt; held = isHeld; leaping = isLeap;
+    caught = dt > 0 ? damp(caught, isHeld ? 1 : 0, 12, dt) : isHeld ? 1 : 0;
     spd = damp(spd, st.speed || 0, 6, dt); turn = damp(turn, clamp(st.turn || 0, -4, 4), 7, dt);
-    leap = damp(leap, state === 'leap' ? 1 : 0, 8, dt); caught = damp(caught, state === 'caught' ? 1 : 0, 10, dt); still = damp(still, state === 'freeze' || state === 'hide' ? 1 : 0, 5, dt);
-    const freq = lerp(clamp(0.7 + spd * 1.5 + (state === 'flee' ? 0.8 : 0), 0.7, 7) * (1 - still * 0.65), 5.2, caught);
+    leap = damp(leap, state === 'leap' ? 1 : 0, 9, dt); still = damp(still, state === 'freeze' || state === 'hide' ? 1 : 0, 5, dt); flee = damp(flee, state === 'flee' ? 1 : 0, 6, dt);
+    // held: it thrashes in bouts that get weaker, then hangs
+    fight = caught * Math.exp(-ct / 2.6) * smooth(-0.25, 0.45, Math.sin(ct * 3.1 + 1.0)); limp = caught * smooth(1.5, 5.0, ct);
+    const freq = lerp(clamp(0.7 + spd * 1.45 + flee * 1.2, 0.7, 8) * (1 - still * 0.65), 1.2 + fight * 5.5 - limp * 0.7, caught);
     phase = (phase + dt * freq * Math.PI * 2) % (Math.PI * 2);
-    const amp = lerp(clamp(0.35 + spd * 0.3, 0.35, 1.25) * (1 - still * 0.75) * (1 - leap * 0.4), 1.7, caught);
-    const burst = caught * (0.7 + 0.3 * Math.sin(time * 4.3));
+    const amp = lerp(clamp(0.55 + spd * 0.28, 0.55, 1.35) * (1 - flee * 0.18) * (1 - still * 0.7) * (1 - leap * 0.35), 0.12 + fight * 2.1, caught);
+    const k = 5.6 + flee * 1.6;
+    // leap: the tail whips on the way up, then the whole body arches over the top
+    arc = leap * (0.45 * Math.max(0, 1 - lt * 4) - 1.5 * smooth(0.05, 0.4, lt) * (1 - 0.55 * smooth(0.6, 1.0, lt)));
+    sway = Math.sin(time * 1.9); hang = limp * (0.55 + 0.12 * Math.sin(time * 1.3));
+    // when held, the station under the talons stays where it is
+    const G = GRIP_Z, e = 0.02;
+    const x0 = wave(G, amp, k) + curve(G), xs = (wave(G + e, amp, k) + curve(G + e) - wave(G - e, amp, k) - curve(G - e)) / (2 * e);
+    const y0 = lift(G), ys = (lift(G + e) - lift(G - e)) / (2 * e);
     for (let i = 0; i < NB; i++) {
-      const z = ZB[i], s = (NOSE - z) / LEN, env = 0.011 - 0.05 * s + 0.115 * s * s;
-      x[i] = Math.sin(s * 6.0 - phase) * env * amp * LEN + turn * 0.22 * (z * z - 0.028) + burst * Math.sin(time * 11.5) * 0.55 * (z * z - 0.03);
-      y[i] = leap * (-0.75 * (z * z - 0.03)) * (1 + 0.25 * Math.sin(time * 9)) + caught * Math.sin(s * 5 - time * 17) * 0.012 * s;
+      const z = ZB[i];
+      x[i] = wave(z, amp, k) + curve(z) - caught * (x0 + xs * (z - G));
+      y[i] = lift(z) - caught * (y0 + ys * (z - G)) - (1 - caught) * (arc - hang) * 0.028;
     }
     for (let i = 0; i < NB; i++) {
       const a = Math.max(0, i - 1), b = Math.min(NB - 1, i + 1), dz = ZB[a] - ZB[b], bone = rig.bones[i];
-      bone.position.set(x[i], y[i], ZB[i]); bone.rotation.set(-Math.atan((y[a] - y[b]) / dz), Math.atan((x[a] - x[b]) / dz), caught * 0.22 * Math.sin(time * 13 - i * 0.3));
+      bone.position.set(x[i], y[i], ZB[i]); bone.rotation.set(-Math.atan((y[a] - y[b]) / dz), Math.atan((x[a] - x[b]) / dz), fight * 0.22 * Math.sin(time * 13 - i * 0.3) * smooth(1, 5, Math.abs(i - 7)));
     }
-    // the jaw rides on the head bone
-    const head = rig.bones[0], jaw = rig.by.jaw; jaw.position.copy(jaw.userData.bind).sub(head.userData.bind).applyEuler(head.rotation).add(head.position); jaw.quaternion.copy(head.quaternion); jaw.rotateX(0.04 + 0.04 * Math.sin(time * 2.6) * (1 - caught) + caught * (0.22 + 0.14 * Math.sin(time * 9)));
-    for (const [n, sx, i] of PECS) {
-      const b = rig.by[n]; b.position.set(b.userData.bind.x + x[i] - 0, b.userData.bind.y + y[i], b.userData.bind.z); b.quaternion.copy(rig.bones[i].quaternion);
-      const scull = Math.sin(time * 6 + (sx > 0 ? 0 : 1.2)) * (still * 0.25 + 0.12 * clamp(1 - spd));
-      b.rotateY(sx * (scull - smooth(0.6, 2.5, spd) * 0.35 + caught * 0.4 * Math.sin(time * 14) - sx * turn * 0.12)); b.rotateZ(sx * scull * 0.6);
+    // breathing: the mouth opens a little and the gill covers follow half a beat later
+    const rate = 5.5 + flee * 5 + caught * 3, b0 = Math.sin(time * rate), b1 = Math.sin(time * rate - 1.6), gasp = caught * (1 - limp * 0.75);
+    ride(B.jaw).rotateX(-0.075 + 0.028 * b0 * (1 - gasp) + gasp * (0.14 + 0.13 * Math.sin(time * 8)) + limp * 0.07);
+    for (let n = 0; n < 2; n++) { const sx = n ? -1 : 1; ride(n ? B.opR : B.opL).rotateY(-sx * (0.008 + 0.038 * (0.5 + 0.5 * b1) * (1 - limp * 0.6) + gasp * 0.05)); }
+    for (const [n, sx] of PECS) {
+      const b = ride(B[n]);
+      const scull = Math.sin(time * 6.5 + (sx > 0 ? 0 : 1.4)) * (still * 0.3 + 0.16 * clamp(1.3 - spd) * (1 - caught)) + fight * 0.45 * Math.sin(time * 15 + sx);
+      b.rotateY(sx * (scull - smooth(0.6, 2.5, spd) * 0.42 * (1 - caught) - limp * 0.2) + turn * 0.16); b.rotateZ(sx * (scull * 0.7 + 0.05 * Math.sin(time * 11 + sx) - turn * sx * 0.1));
     }
-    // recoil of the whole body against the tail beat, and a slight bank into turns
-    pivot.rotation.set(-leap * 0.04 * Math.sin(time * 7), Math.sin(phase) * 0.018 * amp, -turn * 0.08 + caught * 0.25 * Math.sin(time * 9.5));
+    ride(B.dorsal).rotateZ(0.10 * Math.sin(time * 9 + phase * 0.5) * (1 - flee * 0.7) * (1 - limp) - turn * 0.07 + limp * 0.2);
+    // the tail fin trails behind the beat of the spine
+    ride(B.tailfin).rotateY(Math.cos(phase - k) * 0.20 * Math.min(1.3, amp) + fight * 0.1 * Math.sin(time * 19));
+    // recoil of the whole body against the tail beat, and a bank into turns
+    pivot.rotation.set(0, Math.sin(phase) * 0.016 * amp * (1 - caught), -turn * 0.15 * (1 - caught));
   }
   update(0, { speed: 0.5, state: 'move' });
   return {

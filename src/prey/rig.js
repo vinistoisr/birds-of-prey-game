@@ -71,6 +71,7 @@ export class Builder {
     const rep = (arr, size, Type = Float32Array) => { const out = new Type(n * size * copies); for (let k = 0; k < copies; k++) out.set(arr, k * n * size); return new THREE.BufferAttribute(out, size); };
     g.setAttribute('position', rep(this.pos, 3)); g.setAttribute('normal', rep(this.nor, 3)); g.setAttribute('color', rep(this.col, 3)); g.setAttribute('uv', rep(this.uv, 2));
     g.setAttribute('skinIndex', rep(this.si, 4, Uint16Array)); g.setAttribute('skinWeight', rep(this.sw, 4));
+    g.setAttribute('aThin', new THREE.BufferAttribute(rep(this.uv, 2).array.filter((_, i) => !(i & 1)), 1));
     if (withFur) { g.setAttribute('aFur', rep(this.fur, 1)); g.setAttribute('aComb', rep(this.comb, 3)); }
     if (shells) { const sh = new Float32Array(n * shells); for (let k = 0; k < shells; k++) sh.fill((k + 1) / shells, k * n, (k + 1) * n); g.setAttribute('aShell', new THREE.BufferAttribute(sh, 1)); }
     // odd numbered layers first (the outermost is among them), so the first half of the index is an evenly spaced half set
@@ -156,9 +157,9 @@ export function makeBones(defs) {
 
 // ---- shell fur --------------------------------------------------------------
 /** strand: spacing of hairs in metres. The shell copies are pushed out along the bind normal, before skinning. */
-export function furMaterial({ strand, a2c, rough = 0.9, tipLift = 1.18, rootDark = 0.5, speckle = 0.3, glow = 0 }) {
+export function furMaterial({ strand, a2c, rough = 0.9, tipLift = 1.18, rootDark = 0.5, speckle = 0.3, glow = 0, fleck = 0 }) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0, alphaToCoverage: a2c });
-  const u = { uStrand: { value: strand }, uTip: { value: tipLift }, uRoot: { value: rootDark }, uSpeck: { value: speckle }, uGlow: { value: glow } };
+  const u = { uStrand: { value: strand }, uTip: { value: tipLift }, uRoot: { value: rootDark }, uSpeck: { value: speckle }, uGlow: { value: glow }, uFleck: { value: fleck } };
   m.userData.uniforms = u;
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u);
@@ -167,13 +168,13 @@ export function furMaterial({ strand, a2c, rough = 0.9, tipLift = 1.18, rootDark
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShell=aShell; vFur=aFur; vBind=position; vBindN=normal; vCombD=aComb;\ntransformed += normal*aFur*aShell*(1.0-0.35*length(aComb)) + aComb*aFur*aShell*(0.35+0.9*aShell);');
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-uniform float uStrand,uTip,uRoot,uSpeck,uGlow; varying float vShell; varying float vFur; varying vec3 vBind; varying vec3 vBindN; varying vec3 vCombD;
+uniform float uStrand,uTip,uRoot,uSpeck,uGlow,uFleck; varying float vShell; varying float vFur; varying vec3 vBind; varying vec3 vBindN; varying vec3 vCombD;
 vec3 fh33(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.xxy+p.yxx)*p.zyx);}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 if(vFur<0.0004) discard;
 {
   vec3 n=normalize(vBindN), p=vBind/uStrand, base=floor(p-0.5);
-  float alpha=0.0, tone=0.0;
+  float alpha=0.0, tone=0.0, dark=0.0;
   float fw=fwidth(p.x)+fwidth(p.y)+fwidth(p.z);
   for(int i=0;i<8;i++){
     vec3 cell=base+vec3(float(i&1),float((i>>1)&1),float((i>>2)&1));
@@ -183,19 +184,48 @@ if(vFur<0.0004) discard;
     float rad=0.66*(1.0-0.72*vShell/hgt);
     float aw=max(fw,1e-4)*0.4;
     float a=clamp((rad-length(d))/aw+0.5,0.0,1.0);
-    if(a>alpha){alpha=a; tone=h.y;}
+    if(a>alpha){alpha=a; tone=h.y; dark=h.z;}
   }
   float foot=fw*0.33;
   alpha=mix(alpha, clamp(1.05-vShell*1.1,0.0,1.0), smoothstep(0.7,1.8,foot));
   if(alpha<${a2c ? '0.04' : '0.5'}) discard;
   diffuseColor.a=alpha;
   float t=mix(tone,0.5,smoothstep(0.6,1.5,foot));
+  // guard hairs with brown or grey tips, mostly on the back
+  float fk=uFleck*smoothstep(-0.1,0.75,n.y)*(1.0-smoothstep(0.7,1.8,foot));
+  if(dark<fk) diffuseColor.rgb*=dark<fk*0.6 ? vec3(0.50,0.38,0.27) : vec3(0.46,0.46,0.50);
   diffuseColor.rgb*=mix(uRoot,uTip,pow(vShell,0.7))*(1.0+(t-0.5)*uSpeck*2.0*smoothstep(0.2,0.8,vShell));
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { float rim=pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),2.0); totalEmissiveRadiance+=diffuseColor.rgb*(uGlow+rim*vShell*0.14); }`);
   };
   m.customProgramCacheKey = () => `preyfur-${a2c}`;
+  return m;
+}
+
+// ---- thin and bare skin -----------------------------------------------------
+/** light through thin parts (amount from the aThin attribute, or a constant) and fine granular skin. Vertex positions are not touched. */
+export function skinDetail(m, { thin = null, grain = 0, cell = 0.001, tint = [1.0, 0.55, 0.42] } = {}) {
+  const u = { uGrain: { value: grain }, uCell: { value: cell }, uThrough: { value: new THREE.Color(...tint) }, uThin: { value: thin ?? 0 } };
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', `#include <common>\n${thin == null ? 'attribute float aThin;' : ''} varying float vThin; varying vec3 vSkin;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\nvThin=${thin == null ? 'aThin' : '1.0'}; vSkin=position;`);
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', `#include <common>
+uniform float uGrain,uCell,uThin; uniform vec3 uThrough; varying float vThin; varying vec3 vSkin;
+float skH(vec3 p){p=fract(p*0.3183099+0.1);p*=17.0;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+float skN(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.0-2.0*f);return mix(mix(mix(skH(i),skH(i+vec3(1,0,0)),f.x),mix(skH(i+vec3(0,1,0)),skH(i+vec3(1,1,0)),f.x),f.y),mix(mix(skH(i+vec3(0,0,1)),skH(i+vec3(1,0,1)),f.x),mix(skH(i+vec3(0,1,1)),skH(i+vec3(1,1,1)),f.x),f.y),f.z);}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+if(uGrain>0.0){ vec3 gp=vSkin/uCell; float g=skN(gp)*0.65+skN(gp*2.7)*0.35; diffuseColor.rgb*=1.0+(g-0.5)*uGrain*(1.0-smoothstep(0.5,1.6,fwidth(gp.x)+fwidth(gp.y))); }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#if NUM_DIR_LIGHTS > 0
+{ float t = ${thin == null ? 'vThin' : 'uThin'}; float back = pow(clamp(dot(-geometryViewDir, directionalLights[0].direction)*0.5+0.5, 0.0, 1.0), 3.0);
+  totalEmissiveRadiance += diffuseColor.rgb * uThrough * directionalLights[0].color * t * (0.02 + 0.30*back); }
+#endif`);
+  };
+  m.customProgramCacheKey = () => `preyskin-${thin == null ? 'a' : 'c'}`;
   return m;
 }
 

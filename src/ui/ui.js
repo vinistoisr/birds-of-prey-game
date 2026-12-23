@@ -20,6 +20,7 @@ const PLATES = {
   eagle: { n: 'I', prey: 'Salmon', sight: 'Two foveae in each eye. It picks out fish from high over the water.' },
   hawk: { n: 'II', prey: 'Vole', sight: 'Four cone types, one reaching into violet. It watches the grass for movement.' },
   owl: { n: 'III', prey: 'Snowshoe hare', sight: 'Large eyes fixed in the skull. It turns its head to look and listens as it does.' },
+  harris: { n: 'IV', prey: 'Kangaroo rat, sidewinder', sight: 'Its sight resolves flicker faster than ours. Movement stands out against still ground.', short: 'Harris\'s hawk' },
 };
 const KEYS = [
   ['Mouse', 'Look and steer'], ['[W]', 'Flap (hold)'], ['[S]', 'Brake'], ['[A] [D]', 'Bank hard'], ['[Shift] or right mouse', 'Focus'],
@@ -134,7 +135,7 @@ export function createUI(root, cb) {
         h('span', { class: 'progress' }, flown
           ? `${n(sv.catches || 0)} caught, best day ${sv.bestDay || 1}, ${(sv.owned || []).length} of 20 skills`
           : 'Not yet flown'),
-        h('span', { class: 'go' }, `Fly the ${id}`)));
+        h('span', { class: 'go' }, `Fly the ${pl.short || id}`)));
       return el;
     });
     strip.replaceChildren(...panels);
@@ -306,7 +307,7 @@ export function createUI(root, cb) {
     const row = (l, v) => [h('dt', {}, l), h('dd', {}, n(v))];
     over.replaceChildren(h('div', { class: 'plate' },
       eyeMark(30), h('h2', {}, 'Out of energy'),
-      h('p', { class: 'lede' }, `The ${SPECIES[bird].name.toLowerCase()} did not eat in time.`),
+      h('p', { class: 'lede' }, `The ${SPECIES[bird].name.replace(/^[A-Z](?!arris)/, (c) => c.toLowerCase())} did not eat in time.`),
       h('dl', { class: 'tally' }, row('Days', o.day), row('Catches', o.catches), row('Perfect strikes', o.perfects), row('Best', o.best), row('Skill points', o.points)),
       h('div', { class: 'row' }, again, h('button', { class: 'btn', type: 'button', onclick: () => { hideGameOver(); cb.onQuit?.(); } }, 'Change bird'))));
     over.hidden = false;

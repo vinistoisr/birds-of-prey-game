@@ -13,9 +13,10 @@ float hAt(vec2 p){ vec2 f=clamp((p+${HALF}.)/${CELL}., vec2(0.), vec2(${GRID - 1
  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
 vec3 maskAt(vec2 p){ return texture2D(uMask,(p+${HALF}.)/${2 * HALF}.).rgb; }
 // species weights: x bluestem rust, y wheat gold, z green, w purple lovegrass
-vec4 species(vec2 p){ float a=nz2(p*.045)+.35*nz2(p*.15), b=nz2(p*.061+31.)+.35*nz2(p*.19+7.), c=nz2(p*.077+67.)+.3*nz2(p*.23), d=nz2(p*.052+113.)+.25*nz2(p*.26+3.);
+vec4 species(vec2 p){ p+=(vec2(nz2(p*.31),nz2(p*.31+5.))-.5)*7.; // ragged, interleaved borders
+ float a=nz2(p*.045)+.35*nz2(p*.15), b=nz2(p*.061+31.)+.35*nz2(p*.19+7.), c=nz2(p*.077+67.)+.3*nz2(p*.23), d=nz2(p*.052+113.)+.25*nz2(p*.26+3.);
  vec4 w=vec4(smoothstep(.5,.95,a), smoothstep(.45,.9,b)*1.15, smoothstep(.62,1.0,c)*.9, smoothstep(.8,1.05,d)*1.3); w=w*w; w.y+=.07; return w/(w.x+w.y+w.z+w.w); }
-vec3 tipColor(vec4 w){ return w.x*vec3(.36,.062,.035) + w.y*vec3(.68,.40,.075) + w.z*vec3(.12,.21,.040) + w.w*vec3(.33,.045,.20); }
+vec3 tipColor(vec4 w){ return w.x*vec3(.37,.072,.032) + w.y*vec3(.68,.40,.075) + w.z*vec3(.17,.205,.050) + w.w*vec3(.31,.068,.145); }
 vec3 rootColor(vec4 w){ return w.x*vec3(.070,.040,.018) + w.y*vec3(.150,.105,.022) + w.z*vec3(.030,.075,.014) + w.w*vec3(.060,.045,.030); }
 // travelling gusts: broad fronts that roll downwind across the hills
 vec3 windAt(vec2 p){ const vec2 D=vec2(.86,.51); float s=dot(p,D), c=dot(p,vec2(-D.y,D.x));
@@ -132,7 +133,7 @@ void main(){
  vec3 thru=pow(max(vC,0.),vec3(.85))*vec3(1.35,.92,.55);
  col+=thru*uSunCol*sh*(back*.85+.04)*smoothstep(.15,1.,t)*(.55+.9*vI.y);
  col+=uSunCol*sh*pow(max(dot(reflect(-uSunDir,n),V),0.),24.)*t*.16;
- col+=uSunCol*vec3(1.,.8,.5)*sh*back*back*smoothstep(.82,1.,t)*.30;
+ col+=uSunCol*vec3(1.,.8,.5)*sh*back*back*smoothstep(.82,1.,t)*(.30+.45*step(.72,vI.y));
  // far blades are lit like the ground beneath them, so the outer ring does not read as specks
  vec3 flatLit=vC*(uSunCol*(.25+uSunDir.y*.6)*.62*sh + mix(uGndAmb,uSkyAmb,.6)*.95)*(.85+.4*t) + vC*uSunCol*back*sh*.55;
  col=mix(col,flatLit,vI.w*.85);
@@ -189,7 +190,26 @@ void main(){
  vec3 col=alb*(uSunCol*graze*.62*sh + mix(uGndAmb,uSkyAmb,.6)*mix(.95,.45,nearK*(1.-m.r)));
  float back=pow(max(dot(-V,uSunDir),0.),3.);
  col+=tip*uSunCol*back*sh*(1.-nearK)*.55*(1.-m.g);
- vec3 wind=windAt(p); col*=1.+wind.z*.6*(1.-nearK);
+ // relief and drifts for the distance: tussocks lit on the sun side, gold and rust stands inside the big patches, trails
+ float away=1.-nearK;
+#ifndef LITE
+ float soft=1.-smoothstep(170.,420.,dist);
+ vec2 sx=normalize(uSunDir.xz);
+ float t0=nz2(p*.42)*.65+nz2(p*1.13+3.)*.35, t1=nz2((p+sx*.8)*.42)*.65+nz2((p+sx*.8)*1.13+3.)*.35;
+ col*=1.+clamp((t0-t1)*3.2,-.42,.60)*away*(.35+.65*soft);
+ float stand=nz2(p*.115+21.), drift=nz2(vec2(dot(p,vec2(.86,.51))*.035, dot(p,vec2(-.51,.86))*.19));
+ col*=mix(vec3(1.), mix(vec3(.74,.70,.80),vec3(1.28,1.20,.78),smoothstep(.34,.66,stand*.6+drift*.4)), away*.8);
+ // seed heads catching the low sun
+ float seed=smoothstep(.70,.88,nz2(p*1.7+11.))*smoothstep(.38,.66,nz2(p*.23+2.))*(1.-smoothstep(70.,230.,dist));
+ col+=uSunCol*vec3(.34,.24,.11)*seed*away*sh*(.30+back*1.4)*(1.-m.r)*(1.-m.g);
+#endif
+ // gusts: pale fronts with fine ripples running inside them
+ vec3 wind=windAt(p); float ws=dot(p,vec2(.86,.51));
+ float ripple=sin(ws*.62-uTime*4.6+nz2(p*.09)*9.); float gust=wind.z*(.55+.45*ripple);
+ col=mix(col, col*1.62+uSunCol*vec3(.030,.030,.022)*sh, gust*away*(1.-m.g)*.85);
+ col*=1.-wind.z*smoothstep(.0,-1.,ripple)*.16*away;
+ // game trails stay readable from the air
+ col=mix(col, col*vec3(.55,.47,.50), smoothstep(.10,.34,m.r)*away*.75);
  gl_FragColor=vec4(col,1.);
 }`;
 
@@ -232,7 +252,7 @@ function litMaterial(U, extra, vertexShader, fragmentShader) {
   return new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, lights: true, side: THREE.DoubleSide });
 }
 
-export const groundMaterial = (U) => litMaterial(U, {}, GROUND_V, GROUND_F);
+export const groundMaterial = (U, q) => { const m = litMaterial(U, {}, GROUND_V, GROUND_F); if (q.tier === 'low' || q.tier === 'mini') m.defines = { LITE: '' }; return m; }; // phones skip the far relief and glints
 
 /** a tuft of `blades` curved strips; position = (side, t, blade index) */
 function tuft(blades, ts) {

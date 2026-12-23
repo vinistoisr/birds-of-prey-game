@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { mulberry, fbm, clamp, smooth } from '../lib/noise.js';
 import { GRID, CELL, HALF, createGrass, groundMaterial } from './meadow-grass.js';
-import { createSky, createMesas, createMotes, createFlock } from './meadow-sky.js';
+import { createSky, createMesas, createMotes, createFlock, createButterflies } from './meadow-sky.js';
 import { createProps } from './meadow-trees.js';
 import { noiseTexture2, noiseTexture3 } from './meadow-noise.js';
 
@@ -78,6 +78,13 @@ export async function createEnv(q, onProgress) {
       const pts = [[x, z]]; for (let s = 0; s < 26; s++) { a += (r() - 0.5) * 0.9; x += Math.cos(a) * 1.5; z += Math.sin(a) * 1.5; pts.push([x, z]); }
       path(pts, 1.3, 'rgba(120,0,0,1)'); path(pts, 0.6, 'rgba(120,0,0,1)');
     }
+    // long game trails crossing the whole prairie
+    const tr = mulberry(91);
+    for (let i = 0; i < 16; i++) {
+      let x = (tr() - 0.5) * 1100, z = (tr() - 0.5) * 1100, a = tr() * 6.3;
+      const pts = [[x, z]]; for (let s = 0; s < 60; s++) { a += (tr() - 0.5) * 0.55; x += Math.cos(a) * 4; z += Math.sin(a) * 4; pts.push([x, z]); }
+      path(pts, 1.6, 'rgba(62,0,0,1)'); path(pts, 0.7, 'rgba(48,0,0,1)');
+    }
     for (const [x, z, rad] of props.bare) {
       const gr = g.createRadialGradient(X(x), X(z), 0, X(x), X(z), rad * k * 1.4);
       gr.addColorStop(0, '#0000ff'); gr.addColorStop(0.55, '#0000cc'); gr.addColorStop(1, '#000000');
@@ -89,7 +96,7 @@ export async function createEnv(q, onProgress) {
   U.uMask.value = maskTex;
 
   // ---- terrain in chunks, fine near the camera and coarse far away; vertices sit on height texels
-  const gmat = groundMaterial(U);
+  const gmat = groundMaterial(U, q);
   const chunks = [], CH = 75; // texels per chunk side
   const chunkGeo = (ci, cj, stride) => {
     const n = CH / stride, w = n + 3, pos = new Float32Array(w * w * 3), nrm = new Float32Array(w * w * 3), idx = [];
@@ -133,7 +140,7 @@ export async function createEnv(q, onProgress) {
   await step(0.9);
 
   const sky = createSky(U);
-  scene.add(sky, createMesas(U), createMotes(q, U, mulberry(12)), createFlock(U, mulberry(31)));
+  scene.add(sky, createMesas(U), createMotes(q, U, mulberry(12)), createFlock(U, mulberry(31)), createButterflies(q, U, mulberry(47), GRID, CELL, HALF));
 
   // ---- framing for the picker: hawk gliding low, sun behind its shoulder, grass below
   const hx = HX, hz = HZ, hy = heightAt(hx, hz);

@@ -1,6 +1,6 @@
 # Audio credits
 
-Licences were read on each file's own page on 2026-12-21 and 2026-12-22. All files were trimmed, faded,
+Licences were read on each file's own page on 2026-12-21, 2026-12-22 and 2026-12-23. All files were trimmed, faded,
 peak or level normalised and re-encoded to MP3 at 44.1 kHz. Freesound sources were taken
 from the site's high quality MP3 previews.
 
@@ -25,6 +25,12 @@ from the site's high quality MP3 previews.
 | amb-meadow.mp3 (grass) | Dry grass rustling in the wind, in the desert of Chile | felix.blume | https://freesound.org/people/felix.blume/sounds/146436/ | CC0 1.0 | 23 s passage, 260 Hz high-pass, mixed with the crickets below, stereo 96k |
 | amb-meadow.mp3 (crickets) | Sound Gallery, Crickets (Mojave) | NPS | https://www.nps.gov/subjects/sound/sounds-crickets.htm | Public domain (US government work) | 180 Hz high-pass, mixed in quietly, stereo 96k |
 | amb-winter.mp3 | Howling Wind | Kodack | https://freesound.org/people/Kodack/sounds/256862/ | CC0 1.0 | 19 s crossfaded loop, 70 Hz high-pass, stereo 96k |
+| harris1.mp3 | Harris's hawk, observation 253338412 | Antonio W. Salas | https://www.inaturalist.org/observations/253338412 | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ | One call cut out, 900 Hz high-pass, light denoise, mono 64k |
+| harris2.mp3 | Harris's hawk, observation 242998910 | Naelin | https://www.inaturalist.org/observations/242998910 | CC BY 4.0, https://creativecommons.org/licenses/by/4.0/ | One call cut out, 900 Hz to 9 kHz band, light denoise, mono 64k |
+| rattle.mp3 | G12-26-Rattlesnake Rattle | craigsmith | https://freesound.org/people/craigsmith/sounds/437958/ | CC0 1.0 | 2.2 s passage, 700 Hz high-pass, mono 64k |
+| sand1.mp3, sand2.mp3 | Heavy sand impacts | 200221-WeanBekker | https://freesound.org/people/200221-WeanBekker/sounds/543699/ | CC0 1.0 | Two impacts cut out, 50 Hz high-pass, mono 64k |
+| thunder.mp3 | Distant Thunder | richwise | https://freesound.org/people/richwise/sounds/361401/ | CC0 1.0 | 14 s passage, 28 Hz to 1.8 kHz band, mono 64k |
+| amb-desert.mp3 (wind) | Looping Gentle Wind Ambience on an Open Desert Plain | dhallcomposer | https://freesound.org/people/dhallcomposer/sounds/697217/ | CC0 1.0 | 23 s passage, 90 Hz high-pass, mixed with the high part of amb-meadow.mp3 (listed above), stereo 96k |
 
 Loops are crossfaded in the browser when they load.
 

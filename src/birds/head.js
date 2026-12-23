@@ -49,11 +49,14 @@ export function createHead(S, rnd, head, pivot, coatMat, keep) {
   const eg = keep(new THREE.SphereGeometry(1, 32, 22, 0, Math.PI * 2, 0, Math.PI * 0.55)); eg.rotateX(Math.PI / 2);
   { const p = eg.attributes.position, uv = eg.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + p.getX(i) * 0.5, 0.5 + p.getY(i) * 0.5); }
   const lidMat = keep(new THREE.MeshStandardMaterial({ color: owl ? 0x6d5a48 : 0xbfc6cc, roughness: 0.4, transparent: !owl, opacity: owl ? 1 : 0.85 }));
+  const upper = keep(new THREE.SphereGeometry(1, 28, 10, 0, Math.PI * 2, 0, Math.PI / 2));
   const eyes = [], lids = [], rims = [], brow = coatBuilder(false);
   eyeCentres(S).forEach((c, i) => {
     const s = i ? -1 : 1, e = new THREE.Group(); e.position.copy(local(c)); e.rotation.y = E.yaw * s; head.add(e); eyes.push(e);
     const ball = new THREE.Mesh(eg, eyeMat); ball.scale.set(E.r, E.r, E.r * 0.72); e.add(ball);
-    const lid = new THREE.Mesh(eg, lidMat); lid.scale.set(E.r * 1.04, E.r * 1.04, E.r * 0.78); lid.visible = false; e.add(lid); lids.push(lid);
+    const lid = new THREE.Mesh(owl ? upper : eg, lidMat); lids.push(lid);
+    if (owl) { const hood = new THREE.Group(); hood.scale.set(E.r * 1.05, E.r * 1.05, E.r * 0.80); e.add(hood); hood.add(lid); } // the lid turns in unit space, so it slides over the flattened eye
+    else { lid.scale.set(E.r * 1.04, E.r * 1.04, E.r * 0.78); lid.visible = false; e.add(lid); }
     e.updateMatrix();
     const col = E.ring, ring = new THREE.TorusGeometry(E.r * 1.02, E.r * (owl ? 0.15 : 0.09), 8, 32); ring.translate(0, 0, E.r * 0.10);
     const cs = new Float32Array(ring.attributes.position.count * 3); for (let k = 0; k < cs.length; k += 3) { cs[k] = col.r; cs[k + 1] = col.g; cs[k + 2] = col.b; }

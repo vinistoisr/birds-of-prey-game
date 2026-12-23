@@ -163,14 +163,14 @@ void main(){ vec4 e=uPuff[int(info.x+.5)]; float t=uTime-e.w-info.y*.9; float li
  vec3 w=e.xyz+position*vec3(1.1,.3,1.1); w+=vec3(position.x*1.2+.35,0.,position.z*1.2)*t; w.y-=.7*t+.75*t*t*(.4+position.y*.6);
  vec4 mv=viewMatrix*vec4(w,1.); gl_Position=projectionMatrix*mv;
  gl_PointSize=clamp((.07+.3*t*info.y)*projectionMatrix[1][1]*uH*.5/max(-mv.z,.1),1.,90.);
- vA=(t>0.&&t<life)?smoothstep(0.,.2,t)*(1.-t/life)*.22:0.; if(vA<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
+ vA=(t>0.&&t<life)?smoothstep(0.,.2,t)*(1.-t/life)*.30:0.; if(vA<=0.) gl_Position=vec4(2.,2.,2.,1.); }`,
     fragmentShader: /* glsl */`varying float vA; void main(){ float r=length(gl_PointCoord-.5)*2.; float a=max(0.,1.-r*r)*vA; gl_FragColor=vec4(.36,.48,.8,a); }`,
   });
   const mesh = new THREE.Points(g, m); mesh.frustumCulled = false; mesh.renderOrder = 19;
   mesh.onBeforeRender = (r) => { const t = r.getRenderTarget(); uniforms.uH.value = t ? t.height : r.domElement.height; };
   let next = 0.6, slot = 0;
   const update = (t, focus) => {
-    if (t < next) return; next = t + 0.9 + R() * 1.6;
+    if (t < next) return; next = t + 0.5 + R() * 1.1;
     for (let k = 0; k < 40; k++) { const c = trees[(R() * trees.length) | 0]; if (c && Math.abs(c.x - focus.x) < 60 && Math.abs(c.z - focus.z) < 60) { puff[slot].set(c.x + (R() - 0.5) * 3, c.y + (R() - 0.5) * 3, c.z + (R() - 0.5) * 3, t); slot = (slot + 1) % SLOTS; break; } }
   };
   return { mesh, update, dispose() { g.dispose(); m.dispose(); } };

@@ -1,7 +1,7 @@
 // Trees, snags, fence line, hay bales, windmill pump, burrows, thickets and creek stones.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { mulberry, fbm, lerp } from '../lib/noise.js';
+import { mulberry, fbm, lerp, clamp, smooth } from '../lib/noise.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
@@ -58,6 +58,7 @@ const leafTex = (size, rnd, oak, hues) => canvas(size, size, (g, w) => {
 
 /** tapered tube along points, with bark uv */
 function tube(out, pts, radii, sides) {
+  out.paths?.push([pts, radii, sides]);
   const { pos, nrm, uv, idx } = out, o = pos.length / 3, t = V(), a = V(), b = V(), n = V();
   let len = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -76,6 +77,71 @@ const geoOf = (o) => {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(o.pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.nrm, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2)); g.setIndex(o.idx); return g;
 };
+
+/** weathered dead wood along a path already laid out: smooth spline, ridges and checks, knots, lichen. collar = radius of the parent it grows from */
+function deadWood(out, pts, radii, sides, seed, collar = 0, feet = null, det = 1) {
+  const { pos, nrm, uv, idx, col } = out, o = pos.length / 3, curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+  const big = radii[0] > 0.1, S = big ? Math.round(18 * det) : det < 1 ? Math.max(3, sides) : Math.max(5, sides + 1), R = (pts.length - 1) * (big ? Math.max(2, Math.round(5 * det)) : det < 1 ? 1 : 2);
+  const c = V(), d = V(), a = V(), b = V(), n = V();
+  let len = 0, px = 0, py = 0, pz = 0;
+  for (let i = 0; i <= R; i++) {
+    const u = i / R, f = u * (pts.length - 1), k = Math.min(pts.length - 2, f | 0), rr = lerp(radii[k], radii[k + 1], f - k);
+    curve.getPoint(u, c); curve.getTangent(u, d);
+    if (!i) a.crossVectors(Math.abs(d.y) > 0.9 ? V(1, 0, 0) : UP, d).normalize(); else a.addScaledVector(d, -a.dot(d)).normalize();
+    b.crossVectors(d, a);
+    if (i) len += Math.hypot(c.x - px, c.y - py, c.z - pz);
+    px = c.x; py = c.y; pz = c.z;
+    const free = feet ? clamp((c.distanceTo(feet) - 0.18) / 0.3, 0, 1) : 1;
+    const swell = collar ? rr * 0.75 * (1 - clamp((len - collar * 0.6) / 0.55, 0, 1)) ** 2 : 0;
+    for (let j = 0; j <= S; j++) {
+      const w = (j % S) / S, q = w * Math.PI * 2; n.copy(a).multiplyScalar(Math.cos(q)).addScaledVector(b, Math.sin(q));
+      const check = Math.max(0, fbm(w * 26 + seed, len * 0.45) - 0.58), knot = smooth(0.66, 0.78, fbm(w * 9 + seed * 3, len * 2.2));
+      const r = rr * (1 + free * ((fbm(w * 17 + seed, len * 1.1) - 0.5) * 0.34 - check * 0.8 + knot * 0.26)) + swell * (0.8 + 0.5 * fbm(w * 11, seed));
+      pos.push(c.x + n.x * r, c.y + n.y * r, c.z + n.z * r); nrm.push(n.x, n.y, n.z);
+      uv.push(Math.abs(w * 2 - 1) * Math.max(1, Math.round(radii[0] * 4)), len * 0.45);
+      const lichen = smooth(0.56, 0.68, fbm(w * 12 + seed, len * 3.4)), rust = smooth(0.62, 0.72, fbm(w * 8 - seed, len * 1.3 + 5));
+      const g = (0.62 + 0.72 * fbm(w * 31, len * 0.9 + seed)) * (1 - clamp(check * 4 + knot * 0.45, 0, 0.65)) * (0.8 + 0.22 * smooth(-0.8, 0.4, n.y));
+      col.push(g * lerp(lerp(1, 0.8, lichen), 1.22, rust), g * lerp(lerp(1, 1.08, lichen), 0.72, rust), g * lerp(lerp(1, 0.62, lichen), 0.34, rust));
+    }
+  }
+  for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) { const p = o + i * (S + 1) + j, q = p + S + 1; idx.push(p, p + 1, q, p + 1, q + 1, q); }
+}
+
+/** a round post from y0 to y1 with a worn lip and end grain on top: rings, checks and a few splinters outside the feet */
+function post(r1, r0, y0, y1, sides, seed, splinters = 0, det = 1) {
+  const pos = [], uv = [], col = [], idx = [], S = sides, H = y1 - y0;
+  const rows = []; // [radius, height, shade, is top]
+  const up = Math.round(14 * det), rings = det < 1 ? 3 : 8;
+  sides = Math.max(8, Math.round(sides * det));
+  for (let i = 0; i <= up; i++) { const t = i / up; rows.push([lerp(r0, r1, t), y0 + t * (H - 0.035), 1, false]); }
+  rows.push([r1 * 0.985, y1 - 0.012, 1.08, false], [r1 * 0.93, y1, 1.15, true]);
+  for (let k = rings; k >= 0; k--) rows.push([r1 * 0.9 * (k / (rings + 1)) + 0.001, y1, (k % 2 ? 0.5 : 1.02) * (k < 2 ? 0.55 : 1), true]);
+  rows.forEach(([r, y, shade, top], i) => {
+    for (let j = 0; j <= S; j++) {
+      const w = (j % S) / S, a = w * Math.PI * 2;
+      const check = Math.max(0, fbm(w * 19 + seed, y * 0.8) - 0.57), lump = 1 + (fbm(w * 11 + seed, y * 2.1) - 0.5) * 0.3 - check * (top ? 0.3 : 1.0) + (fbm(w * 5 + seed, y * 0.4) - 0.5) * 0.2;
+      pos.push(Math.cos(a) * r * lump, y, Math.sin(a) * r * lump);
+      uv.push(top ? Math.cos(a) * r * 1.4 : Math.abs(w * 2 - 1) * 2, top ? Math.sin(a) * r * 1.4 : y * 0.45);
+      const g = shade * (0.66 + 0.66 * fbm(w * 33 + seed, y * 1.3 + (top ? r * 9 : 0))) * (1 - clamp(check * (top ? 5 : 3.4), 0, 0.7));
+      const moss = top ? 0 : smooth(0.55, 0.7, fbm(w * 9 + seed * 2, y * 2.6)) * 0.8;
+      col.push(g * lerp(1, 0.82, moss), g * lerp(top ? 0.94 : 1, 1.04, moss), g * lerp(top ? 0.86 : 1, 0.56, moss));
+    }
+  });
+  for (let i = 0; i < rows.length - 1; i++) for (let j = 0; j < S; j++) { const a = i * (S + 1) + j, b = a + S + 1; idx.push(a, b, a + 1, a + 1, b, b + 1); }
+  const g = geoOfUv(pos, uv, col, idx);
+  if (!splinters) return g;
+  const r = mulberry(seed * 13 + 1), list = [g];
+  for (let k = 0; k < splinters; k++) {
+    const a = 2.4 + r() * 1.5, hh = 0.07 + r() * 0.13, c = new THREE.ConeGeometry(0.025 + r() * 0.02, hh, 4).translate(Math.cos(a) * r1 * 0.9, y1 + hh * 0.4, Math.sin(a) * r1 * 0.9);
+    c.setAttribute('color', new THREE.Float32BufferAttribute(new Array(c.attributes.position.count * 3).fill(0.85), 3)); list.push(c);
+  }
+  return mergeGeometries(list);
+}
+function geoOfUv(pos, uv, col, idx) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+}
+const white = (g) => { g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3)); return g; };
 
 /** one limb that wanders, then forks; returns leaf sites in `leaves` */
 function limb(out, leaves, rnd, start, dir, len, rad, depth, style) {
@@ -121,7 +187,7 @@ function perchLimb(out, rnd, from, az, len, rad) {
 export function createProps(q, U, heightAt, creekZ) {
   let rnd = mulberry(4471); const group = new THREE.Group();
   const perches = [], obstacles = [], covers = [], bare = [];
-  const texS = q.tex >= 2048 ? 1024 : 512;
+  const texS = q.tex >= 2048 ? 1024 : 512, det = q.tier === 'low' || q.tier === 'mini' ? 0.45 : q.tier === 'medium' ? 0.7 : 1;
   const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, ...o });
   const mesh = (g, m, cast = true) => { const x = new THREE.Mesh(g, m); x.castShadow = cast; x.receiveShadow = true; group.add(x); return x; };
   const oakBark = barkTex(texS, rnd, '#4a3426', '#140b07', '#8d6c4c'), cwBark = barkTex(texS, rnd, '#7a6248', '#2a1a10', '#c4a87c'), deadBark = barkTex(texS, rnd, '#8f8072', '#33281f', '#d8c8ae');
@@ -200,7 +266,10 @@ outgoingLight += diffuseColor.rgb * uSunCol * (bk*.95 + .06);
   }
 
   // ---- perches: isolated dead trees, single weathered poles and short fence runs on a lattice, one always within reach
-  const bleached = std({ map: deadBark, bumpMap: deadBark, bumpScale: 3, color: 0xfff4e4, emissive: 0x4c372a });
+  const bleached = std({ map: deadBark, bumpMap: deadBark, bumpScale: 3, color: 0xfff4e4, emissive: 0x4c372a, vertexColors: true });
+  // the lift follows lichen, checks and end grain
+  bleached.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance*=vColor.rgb*vColor.rgb;'); };
+  bleached.customProgramCacheKey = () => 'bleached';
   // 60 points evened out over the playable disc (Lloyd relaxation), then stepped aside from anything in the way
   const sites = Array.from({ length: 64 }, (_, i) => { const a = i * 2.39996, r = 700 * Math.sqrt((i + 0.5) / 64); return [Math.cos(a) * r, Math.sin(a) * r]; });
   {
@@ -231,26 +300,32 @@ outgoingLight += diffuseColor.rgb * uSunCol * (bk*.95 + .06);
   {
     // dead trees: four shapes, each with a long bare arm and a few broken boughs
     const snags = [0, 1, 2, 3].map((vi) => {
-      const r = mulberry(900 + vi * 7), H = 9 + r() * 4, out = buffers(), pts = [];
+      const r = mulberry(900 + vi * 7), H = 9 + r() * 4, out = { ...buffers(), paths: [] }, pts = [];
       for (let k = 0; k <= 6; k++) pts.push(V((r() - 0.5) * 0.5, -0.6 + (k / 6) * (H + 0.6), (r() - 0.5) * 0.5));
       tube(out, pts, [0.72, 0.5, 0.43, 0.38, 0.32, 0.25, 0.09], 9);
       const perch = perchLimb(out, r, pts[5], vi * 1.7, 4.4 + r(), 0.24);
       for (let k = 0; k < 3; k++) limb(out, null, r, pts[2 + k], V(Math.cos(vi * 1.7 + 2 + k * 1.5), 0.6, Math.sin(vi * 1.7 + 2 + k * 1.5)), 2 + r() * 1.6, 0.16, 2, { depth: 3, boughs: 3, kink: 0.9, rise: 0.12, spread: 0.6, first: 0.7 });
-      const g = geoOf(out); g.computeBoundingBox();
-      const b = g.boundingBox;
+      // the plain tubes set the collision bounds; the wood drawn is laid along the same paths
+      const rough = geoOf(out); rough.computeBoundingBox(); const b = rough.boundingBox;
+      const wood = { ...buffers(), col: [] };
+      out.paths.forEach(([p, rad, sides], k) => {
+        const collar = k === 0 ? 0 : k === 1 ? 0.3 : sides <= 5 ? rad[0] * 1.5 : 0.22;
+        deadWood(wood, p, rad, sides, vi * 7 + (k % 11) + 0.37, collar, k === 1 ? perch : null, det);
+      });
+      const g = geoOf(wood); g.setAttribute('color', new THREE.Float32BufferAttribute(wood.col, 3));
       return { g, perch, az: vi * 1.7, crown: Math.max(-b.min.x, b.max.x, -b.min.z, b.max.z), top: b.max.y, at: [] };
     });
     // pole: round post with a crossarm and two braces, the top left clear for feet
     const poleG = mergeGeometries([
-      weather(new THREE.CylinderGeometry(0.29, 0.42, 7.4, 14, 22), 0.55).translate(0, 3, 0),
-      weather(new THREE.CylinderGeometry(0.15, 0.17, 2.8, 8, 10), 0.6).rotateZ(Math.PI / 2 + 0.04).translate(0, 5.8, 0.36),
+      post(0.29, 0.42, -0.7, 6.7, 24, 3, 5, det),
+      ...[weather(new THREE.CylinderGeometry(0.15, 0.17, 2.8, 8, 10), 0.6).rotateZ(Math.PI / 2 + 0.04).translate(0, 5.8, 0.36),
       // rusted straps and pegs
       new THREE.TorusGeometry(0.36, 0.035, 5, 16).rotateX(Math.PI / 2).translate(0, 5.8, 0),
       new THREE.TorusGeometry(0.43, 0.04, 5, 16).rotateX(Math.PI / 2).translate(0, 1.6, 0),
       new THREE.CylinderGeometry(0.035, 0.045, 0.3, 6).translate(1.15, 6.04, 0.36),
       new THREE.CylinderGeometry(0.035, 0.045, 0.3, 6).translate(-1.15, 6.04, 0.36),
       new THREE.CylinderGeometry(0.07, 0.08, 1.4, 6).rotateZ(-0.8).translate(0.55, 5.3, 0.36),
-      new THREE.CylinderGeometry(0.07, 0.08, 1.4, 6).rotateZ(0.8).translate(-0.55, 5.3, 0.36),
+      new THREE.CylinderGeometry(0.07, 0.08, 1.4, 6).rotateZ(0.8).translate(-0.55, 5.3, 0.36)].map(white),
     ]);
     const poles = [], posts = [], wire = buffers();
     sites.forEach(([x, z], i) => {
@@ -286,7 +361,7 @@ outgoingLight += diffuseColor.rgb * uSunCol * (bk*.95 + .06);
     };
     for (const v of snags) inst(v.g, v.at, (p) => p.s, (p) => p.s);
     inst(poleG, poles, () => 1, (p) => p.h);
-    inst(weather(new THREE.CylinderGeometry(0.075, 0.105, 2.1, 9, 8), 0.6).translate(0, 0.75, 0), posts, (p) => p.w, (p) => p.h);
+    inst(post(0.077, 0.105, -0.3, 1.8, 14, 8, 0, det), posts, (p) => p.w, (p) => p.h);
     mesh(geoOf(wire), std({ color: 0x4a2a1a, roughness: 0.55, metalness: 0.6 }), false);
   }
 

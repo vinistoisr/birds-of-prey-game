@@ -111,8 +111,27 @@ float gBump; float gRough; vec3 gGlow;`)
  vec3 col=mix(ground,stone,gravel);
  // wet margin and river bed
  float wet=1.-smoothstep(.02,.55,h+(nC.r-.5)*.3); col*=mix(1.,.42,wet);
- float under=smoothstep(.02,-.5,h); col=mix(col,stone*vec3(.55,.6,.42)*mix(1.,.45,smoothstep(-.4,-2.8,h)),under);
- col=mix(col,moss*.6,under*smoothstep(.56,.7,nB.a)*.7);
+ float under=smoothstep(.02,-.5,h);
+ // river bed: jade, ochre and russet cobbles, darker channels drawn out along the current, waterweed
+ float cob=texture2D(tNoise,p*.047+vec2(.13,.57)+(nC.gr-.5)*.030).b;
+ float chan=smoothstep(.46,.70,texture2D(tNoise,vec2(d*.034,p.y*.0042)).r);
+ vec3 bed=mix(vec3(.050,.170,.125),vec3(.38,.38,.17),smoothstep(.32,.70,nC.g));
+ bed=mix(bed,vec3(.30,.13,.055),smoothstep(.60,.74,nD.r)*.75); bed=mix(bed,vec3(.17,.34,.27),smoothstep(.60,.72,nC.a)*.7);
+ float big=texture2D(tNoise,p*.047+vec2(.13,.57)+(nC.gr-.5)*.030).g;
+ float boulder=smoothstep(.06,.34,cob);
+ bed*=mix(mix(.62,1.2,smoothstep(.04,.50,peb))*mix(.8,1.12,pebF), .55+1.0*big, boulder*.55)*mix(.36,1.14,smoothstep(.0,.30,cob));
+ float sand=smoothstep(.52,.68,texture2D(tNoise,p*.0135+.61).a+(nC.r-.5)*.25);
+ bed=mix(bed,vec3(.24,.27,.16)*(.75+.5*pebF)*(.8+.4*texture2D(tNoise,vec2(d*.11,p.y*.035)).r),sand*.85);
+ bed=mix(bed,vec3(.028,.095,.022)*(.5+1.6*nD.g),smoothstep(.55,.70,nB.a)*.8);
+ float deep=smoothstep(1.2,4.3,-h+chan*1.9);
+ bed*=mix(vec3(1.),vec3(.50,.95,.84),smoothstep(.2,2.0,-h));
+ bed=mix(bed,bed*vec3(.20,.42,.48)+vec3(.001,.016,.020),deep);
+ col=mix(col,bed*.55,under);
+ // caustics: two drifting cell nets, bright where their walls cross
+ vec2 cw=p+(nC.ra-.5)*.9;
+ float ca=texture2D(tNoise,cw*.047+uTime*vec2(.008,.021)).b, cb=texture2D(tNoise,cw.yx*.061-uTime*vec2(.017,.011)+.37).b;
+ float caus=pow(1.-smoothstep(.0,.62,min(ca,cb)+.16*max(ca,cb)),3.);
+ vec3 lightBed=bed*vec3(.48,.72,.62)+caus*vec3(.21,.48,.29)*(1.-deep*.6)*(.35+2.2*bed.g)*(1.-smoothstep(60.,190.,camD));
  // distant forest canopy painted on slopes (instanced trees cover the near valley)
  // painted canopy takes over where instanced trees stop, at the world edge or past the card distance
  float farW=max(smoothstep(840.,980.,max(abs(vW.x),abs(vW.z))+(nB.r-.5)*120.),smoothstep(uFarR-150.,uFarR,distance(vW.xz,cameraPosition.xz)+(nB.r-.5)*60.));
@@ -135,6 +154,7 @@ float gBump; float gRough; vec3 gGlow;`)
  gBump=mix(nB.r*.5+nC.r*.16+nD.r*.05*near, peb*.2+pebF*.06*near, gravel)+rk*(strata*2.5+nB.g*2.)+nB.r*rk*1.5-sn*nC.r*.1;
  // alpenglow on the high snow and crests
  gGlow=vec3(.55,.17,.13)*sn*smoothstep(230.,560.,h)*(.25+.75*max(dot(N,normalize(vec3(uSunDir.x+.7,.25,uSunDir.z))),0.))+vec3(.05,.06,.14)*sn;
+ gGlow+=lightBed*under*step(d,4.);
 `)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gRough;')
       .replace('#include <normal_fragment_maps>', `

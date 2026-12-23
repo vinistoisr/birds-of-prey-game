@@ -1,7 +1,7 @@
 # Birds of Prey: module contract
 
 Browser game. Vite, plain JS ES modules, three 0.188, `WebGLRenderer`, GLSL (no TSL, no WebGPU). Read addon signatures in `node_modules/three/examples/jsm`, not from memory.
-The player is a bald eagle (salmon, river, first light), a red-tailed hawk (voles, tall grass, late sun) or a great horned owl (young snowshoe hares, snow forest, midnight).
+The player is a bald eagle (salmon, river, first light), a red-tailed hawk (voles, tall grass, late sun), a great horned owl (young snowshoe hares, snow forest, midnight) or a Harris's hawk, id `harris` (kangaroo rats and sidewinders, cactus desert, low sun under a storm). A herd can mix kinds: `SPECIES[id].prey` is one kind or a list dealt out in turn, and each animal carries its own `kind` and speeds. In development the game logs an error when a per-bird table has no entry for a bird.
 Look: painterly, saturated, dramatic, almost psychedelic, but anatomically and ecologically honest. Every surface should have detail. No flat colours, no visible primitives.
 
 ## Rules for every module
@@ -57,3 +57,6 @@ See the brief and the header comment in `src/core/game.js` call sites. `createUI
 Dev server already runs on http://localhost:5199 (do not start another, do not stop it). HMR is fine.
 `/lab.html?view=bird&id=eagle&cam=1.2,0.9,1.9&to=0,0,0&fov=35&pose={"perch":1}`, `/lab.html?view=prey&kind=vole&cam=..&state=move&speed=1`, `/lab.html?view=env&id=eagle&vis=0..1&focus=0..1&cam=..&to=..&fov=..&mode=natural`; without `cam`, env view uses `hero`. `&q=ultra|high|medium|low` picks quality.
 `node tools/shot.mjs "<path>" shots/<yourname>-1.png [w h waitMs] -- "<path>" out.png` takes several shots in parallel on the real GPU and prints console and shader errors. At most 4 shots per call: other agents share the GPU, so its fps readout is only a rough guide. Look at your screenshots with the Read tool, and iterate until they look like key art. Keep every check short.
+
+## Catch effects: `src/core/particles.js`
+`new Particles(scene, env, q)`; `q.density` scales how much is thrown up, with a floor of 0.3. The drawing is split into `fx-water.js` (splash crown, droplets, foam), `fx-bits.js` (grass, seed, feathers, crystals), `fx-puffs.js` (dust, snow, mist) and `fx-common.js` (shared material setup).

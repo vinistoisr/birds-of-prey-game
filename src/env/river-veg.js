@@ -174,6 +174,10 @@ ${rock ? ` { vec3 n=abs(normalize(vWN)); vec3 w=n/(n.x+n.y+n.z); vec4 a=texture2
    float moss=smoothstep(.45,.85,vWN.y+(a.g-.5)*1.1+(b.a-.5)*.6)*smoothstep(.2,.55,vW.y); rc=mix(rc,mix(vec3(.03,.09,.008),vec3(.24,.30,.02),b.g),moss);
    diffuseColor.rgb*=rc; gRough=mix(mix(.85,.16,wet),.95,moss); gBump=a.r*.22+b.r*.05+moss*b.a*.06; }` : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=gRough;')
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+ #if defined(USE_EMISSIVEMAP) && defined(USE_COLOR)
+  totalEmissiveRadiance*=vColor.rgb*vColor.rgb;
+ #endif`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
  { vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition); vec3 r1=cross(sy,normal), r2=cross(normal,sx); float det=dot(sx,r1); vec3 g=sign(det)*(dFdx(gBump)*r1+dFdy(gBump)*r2); normal=normalize(abs(det)*normal-g+vec3(0.,0.,1e-9)); }`)
       .replace('#include <opaque_fragment>', `
@@ -189,8 +193,24 @@ ${rock ? ` { vec3 n=abs(normalize(vWN)); vec3 w=n/(n.x+n.y+n.z); vec4 a=texture2
 // ---------------------------------------------------------------- geometry
 class Builder {
   constructor() { this.p = []; this.n = []; this.u = []; this.c = []; this.i = []; }
-  v(p, n, u, v, c) { this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.u.push(u, v); this.c.push(c, c, c); return this.p.length / 3 - 1; }
+  v(p, n, u, v, c) { this.p.push(p.x, p.y, p.z); this.n.push(n.x, n.y, n.z); this.u.push(u, v); if (c.length) this.c.push(c[0], c[1], c[2]); else this.c.push(c, c, c); return this.p.length / 3 - 1; }
   quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
+  /** a smooth limb for bare wood: spline through pts, radius and colour from functions of metres along it. Needs a repeating texture */
+  limb(pts, radius, sides, rings, colour, bumps = null) {
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), L = curve.getLength(), base = this.p.length / 3;
+    const s = V(), t = V(), d = V(), n = V(), p = V(), c = V(), up = V();
+    for (let k = 0; k <= rings; k++) {
+      const u = k / rings; curve.getPointAt(u, c); curve.getTangentAt(u, d);
+      if (!k) { up.set(Math.abs(d.y) > 0.9 ? 1 : 0, Math.abs(d.y) > 0.9 ? 0 : 1, 0); s.crossVectors(up, d).normalize(); } else s.addScaledVector(d, -s.dot(d)).normalize(); // carried along, so the grain does not twist
+      t.crossVectors(d, s);
+      for (let j = 0; j <= sides; j++) {
+        const a = (j / sides) * TAU; n.copy(s).multiplyScalar(Math.cos(a)).addScaledVector(t, Math.sin(a));
+        const r = radius(u * L, L) + (bumps ? bumps(j % sides / sides, u * L, c, n) : 0);
+        this.v(p.copy(c).addScaledVector(n, r), n, Math.abs((j / sides) * 2 - 1) * 0.9 + 0.05, u * L * 0.34, colour(j % sides / sides, u * L, c, n));
+      }
+    }
+    for (let k = 0; k < rings; k++) for (let j = 0; j < sides; j++) { const a = base + k * (sides + 1) + j; this.quad(a, a + 1, a + sides + 2, a + sides + 1); }
+  }
   /** tapered, bent tube through points; uv into the column [u0,u0+uw] */
   tube(pts, radii, sides, u0, uw, col = 1, vScale = 0.25) {
     const d = V(), s = V(), t = V(), n = V(), p = V(); let len = 0; const base = this.p.length / 3;
@@ -451,26 +471,56 @@ export function createVegetation(U, q, heightAt) {
   const barkCv = document.createElement('canvas'); barkCv.width = 256; barkCv.height = 512; bark(barkCv.getContext('2d', { willReadFrequently: true }), mulberry(331), 0, 256, 512, true);
   // bleached wood, lifted a little so it still reads on the shadow side against dark forest
   const paleCv = document.createElement('canvas'); paleCv.width = 256; paleCv.height = 512;
-  { const g = paleCv.getContext('2d'); g.drawImage(barkCv, 0, 0); g.globalAlpha = 0.6; g.fillStyle = '#dccfb2'; g.fillRect(0, 0, 256, 512); }
+  { const g = paleCv.getContext('2d'); g.drawImage(barkCv, 0, 0); g.globalAlpha = 0.44; g.fillStyle = '#dccfb2'; g.fillRect(0, 0, 256, 512); g.globalAlpha = 1; g.lineCap = 'round'; const c = mulberry(337);
+    for (let i = 0; i < 90; i++) { let x = c() * 256, y = c() * 512; g.strokeStyle = `rgba(52,34,22,${0.35 + c() * 0.5})`; g.lineWidth = 0.6 + c() * c() * 3.2; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (c() - 0.5) * 4; y += 6 + c() * 22; g.lineTo(x, y); } g.stroke(); } } // checks and splits along the grain
   const paleTex = keep(new THREE.CanvasTexture(paleCv)); paleTex.colorSpace = THREE.SRGBColorSpace; paleTex.wrapS = paleTex.wrapT = THREE.RepeatWrapping; paleTex.anisotropy = 4;
-  const deadMat = keep(solidMaterial(U, { map: paleTex, vertexColors: true, roughness: 0.82, emissive: 0xffffff, emissiveMap: paleTex, emissiveIntensity: 0.13 }));
+  const deadMat = keep(solidMaterial(U, { map: paleTex, vertexColors: true, roughness: 0.82, emissive: 0xffffff, emissiveMap: paleTex, emissiveIntensity: 0.12 }));
   const snagGeos = Array.from({ length: 9 }, () => []);
+  // tessellation of the bare wood: phones get about the triangle count they had before
+  const det = q.tier === 'low' || q.tier === 'mini' ? 0.45 : q.tier === 'medium' ? 0.7 : 1, n = (v) => Math.max(5, Math.round(v * det));
   const srnd = mulberry(5161);
   snagSpots.forEach((sp, i) => {
     const x = sp.x, z = sp.z, y = heightAt(x, z), B = new Builder(), [fx, fz] = flow(z);
     const H = sp.ph + 5 + srnd() * 5, r0 = 0.52 + H * 0.014;
     const trunk = [], tr = []; for (let k = 0; k <= 6; k++) { const t = k / 6; trunk.push(V((vnoise(i, t * 3) - 0.5) * 1.3 * t, t * H - (k === 0) * 0.8, (vnoise(i + 9, t * 3) - 0.5) * 1.3 * t)); tr.push(lerp(r0, 0.22, t) * (0.9 + 0.2 * vnoise(i * 3, k * 1.7)) + (k === 0) * 0.25); }
     const at = (h) => { const t = clamp(h / H) * 6, k = Math.min(5, t | 0); return trunk[k].clone().lerp(trunk[k + 1], t - k); };
-    B.tube(trunk, tr, 10, 0, 1, 1, 0.22);
+    // wood detail has its own dice, so perches and limbs stay where they were
+    const drnd = mulberry(9100 + i), ph = sp.ph;
+    const girth = (s, L) => { const t = clamp(s / L) * 6, k = Math.min(5, t | 0); return lerp(tr[k], tr[k + 1], t - k); };
+    // ridged grain, a few long splits, moss at the foot and pale weathering higher up
+    const flute = (a, s) => (vnoise(a * 23, s * 0.45 + i) - 0.5) * 0.075 + (vnoise(a * 61, s * 1.7) - 0.5) * 0.022 - Math.max(0, vnoise(a * 11 + 3, s * 0.16 + i * 3) - 0.74) * 0.3;
+    const trunkTint = (a, s) => { const m = smooth(0.56, 0.72, vnoise(a * 7 + i, s * 0.9)) * smooth(9, 1.5, s), l = smooth(0.62, 0.74, vnoise(a * 13, s * 2.3 + 7)), g = 0.72 + 0.42 * vnoise(a * 29, s * 0.3) - Math.max(0, vnoise(a * 11 + 3, s * 0.16 + i * 3) - 0.70) * 1.6; return [g * lerp(lerp(1, 0.62, m), 0.82, l), g * lerp(lerp(1, 0.78, m), 1.02, l), g * lerp(lerp(1, 0.30, m), 0.62, l)]; };
+    B.limb(trunk, girth, n(20), n(32), trunkTint, flute);
     for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU + srnd(), o = trunk[6].clone().add(V(Math.cos(a) * 0.13, -0.15, Math.sin(a) * 0.13)); B.tube([o, o.clone().add(V(Math.cos(a) * 0.2, 0.35 + srnd() * (k % 3 ? 0.6 : 1.7), Math.sin(a) * 0.2))], [0.11, 0.006], 4, 0, 1, 1.1, 0.4); } // jagged broken top
     // perch limb: out from the trunk toward the river, then along it
-    const toRiver = V(-sp.side * fz, 0, sp.side * fx), along = V(fx, 0, fz).multiplyScalar(srnd() < 0.5 ? 1 : -1), ph = sp.ph, root = at(ph - 0.7);
+    const toRiver = V(-sp.side * fz, 0, sp.side * fx), along = V(fx, 0, fz).multiplyScalar(srnd() < 0.5 ? 1 : -1), root = at(ph - 0.7);
     const lift = (v, h) => { v.y = h; return v; };
     const elbow = lift(root.clone().addScaledVector(toRiver, 1.6), ph - 0.21);
     const mid = lift(elbow.clone().addScaledVector(along, 0.9).addScaledVector(toRiver, 0.45), ph - 0.21);
     const end = lift(mid.clone().addScaledVector(along, 1.3).addScaledVector(toRiver, 0.15), ph - 0.19);
-    B.tube([root, elbow, mid, end], [0.36, 0.23, 0.21, 0.10], 9, 0, 1, 1.12, 0.5);
-    B.tube([end, end.clone().addScaledVector(along, 0.5).add(V(0, 0.3, 0))], [0.10, 0.008], 5, 0, 1, 1.15);
+    {
+      const tip = end.clone().addScaledVector(along, 0.5).add(V(0, 0.3, 0)), rtr = girth(ph - 0.7, H), d1 = root.distanceTo(elbow), d2 = d1 + elbow.distanceTo(mid), d3 = d2 + mid.distanceTo(end);
+      // radius by distance: a swelling collar at the trunk, exactly 0.21 under the feet, then a long taper to a broken point
+      const thick = (s) => (s < d1 ? lerp(0.30, 0.23, s / d1) : s < d2 ? lerp(0.23, 0.21, (s - d1) / (d2 - d1)) : s < d3 ? lerp(0.21, 0.10, (s - d2) / (d3 - d2)) : lerp(0.10, 0.012, clamp((s - d3) / 0.6))) + 0.19 * smooth(rtr + 0.65, rtr - 0.1, s);
+      const feet = (c) => smooth(0.2, 0.55, c.distanceTo(mid));
+      const knots = Array.from({ length: 5 }, () => [drnd() < 0.5 ? 0.02 + drnd() * 0.2 : 0.55 + drnd() * 0.4, rtr + 0.2 + drnd() * (d3 - rtr)]);
+      const knotAt = (a, s) => { let k = 0; for (const [ka, ks] of knots) { const da = Math.min(Math.abs(a - ka), 1 - Math.abs(a - ka)) * 1.3, q = Math.hypot(da, s - ks); k = Math.max(k, smooth(0.14, 0.02, q)); } return k; };
+      const bumps = (a, s, c) => ((vnoise(a * 17, s * 1.3 + i) - 0.5) * 0.05 + (vnoise(a * 41, s * 5) - 0.5) * 0.016 + knotAt(a, s) * 0.05 + smooth(rtr + 0.5, rtr, s) * (vnoise(a * 9, s * 9) - 0.5) * 0.09) * feet(c);
+      const tint = (a, s, c, n) => { const k = knotAt(a, s), lichen = smooth(0.58, 0.70, vnoise(a * 9 + i, s * 3.1) * 0.7 + vnoise(a * 31, s * 11) * 0.3) * feet(c), moss = smooth(rtr + 0.9, rtr, s) * smooth(-0.1, 0.6, n.y) * smooth(0.35, 0.6, vnoise(a * 19, s * 7)), g = (0.86 + 0.36 * vnoise(a * 33, s * 0.8) - 0.55 * k * (1 - smooth(0.6, 1, k) * 0.5)) * (0.82 + 0.2 * smooth(-0.8, 0.4, n.y));
+        return [g * lerp(lerp(1.05, 0.74, lichen), 0.42, moss), g * lerp(lerp(1.0, 1.04, lichen), 0.60, moss), g * lerp(lerp(0.93, 0.62, lichen), 0.14, moss)]; };
+      B.limb([root, elbow, mid, end, tip], thick, n(18), n(40), tint, bumps);
+      // broken twigs: from the sides and underneath, clear of the feet
+      const curve = new THREE.CatmullRomCurve3([root, elbow, mid, end, tip], false, 'centripetal'), L = curve.getLength(), side = V(), q0 = V(), dir = V();
+      for (let k = 0; k < Math.round(9 * det); k++) {
+        const s = rtr + 0.25 + drnd() * (L - rtr - 0.35), u = clamp(s / L); curve.getPointAt(u, q0); curve.getTangentAt(u, dir);
+        if (q0.distanceTo(mid) < 0.42) continue;
+        side.crossVectors(dir, UP).normalize().multiplyScalar(drnd() < 0.5 ? 1 : -1).addScaledVector(UP, -0.7 + drnd() * 0.75).addScaledVector(dir, 0.5).normalize();
+        const len = 0.14 + drnd() * drnd() * 0.75, o = q0.clone().addScaledVector(side, thick(s) * 0.6), m = o.clone().addScaledVector(side, len * 0.55).add(V((drnd() - 0.5) * 0.12, (drnd() - 0.6) * 0.14, (drnd() - 0.5) * 0.12)), e = m.clone().addScaledVector(side, len * 0.45).add(V((drnd() - 0.5) * 0.2, (drnd() - 0.4) * 0.18, (drnd() - 0.5) * 0.2));
+        const r = 0.02 + len * 0.045;
+        B.tube([o, m, e], [r * 1.35, r * 0.7, 0.006], 5, 0, 1, 0.9, 0.5);
+        if (len > 0.45) B.tube([m, m.clone().addScaledVector(side, 0.08).add(V((drnd() - 0.5) * 0.3, 0.1 + drnd() * 0.14, (drnd() - 0.5) * 0.3))], [r * 0.55, 0.004], 4, 0, 1, 0.95, 0.5);
+      }
+    }
     perches.push({ pos: V(x + mid.x, y + ph, z + mid.z), yaw: Math.atan2(toRiver.x, toRiver.z) });
     let reach = 3.4;
     const back = Math.atan2(-toRiver.z, -toRiver.x); // every other limb is on the side away from the river so the landing stays open
@@ -480,7 +530,7 @@ export function createVegetation(U, q, heightAt) {
       const mm = o.clone().addScaledVector(out, len * 0.65); mm.y += big ? 0.15 + srnd() * 0.5 : (srnd() - 0.55) * 0.6;
       const e = o.clone().addScaledVector(out, len); e.y = mm.y + (big ? 0.9 + srnd() * 1.3 : (srnd() - 0.35) * 0.7); // crown limbs elbow upward
       reach = Math.max(reach, len);
-      B.tube([o, mm, e], big ? [0.24, 0.14, 0.03] : [0.16, 0.10, 0.02], 5, 0, 1, 0.95 + srnd() * 0.2, 0.5);
+      B.tube([o, mm, e], big ? [0.24, 0.14, 0.03] : [0.16, 0.10, 0.02], n(8), 0, 1, 0.95 + srnd() * 0.2, 0.5);
       if (big || srnd() < 0.6) B.tube([mm, mm.clone().add(V((srnd() - 0.5) * 1.1, 0.5 + srnd() * 0.9, (srnd() - 0.5) * 1.1))], [0.08, 0.006], 4, 0, 1, 1.05);
     }
     const g = B.build(); g.translate(x, y, z); snagGeos[Math.floor(clamp((z + 700) / 1400, 0, 0.999) * 3) * 3 + Math.floor(clamp((x + 450) / 900, 0, 0.999) * 3)].push(g);

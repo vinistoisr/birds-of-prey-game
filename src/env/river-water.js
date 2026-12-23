@@ -69,9 +69,16 @@ void main(){
  refl*=vec3(.92,.96,1.02);
  // body colour: teal shallows to near black over the deep run
  vec3 body=mix(vec3(.035,.17,.145),vec3(.006,.030,.042),smoothstep(.25,1.9,depth)); body=mix(body,vec3(.002,.008,.016),smoothstep(1.8,3.4,depth));
+ // looking down, the surface opens up so the bed shows; at a grazing angle it keeps its mirror
+ float steep=smoothstep(.32,.90,V.y);
+ body=mix(body,mix(vec3(.010,.190,.130),vec3(.001,.055,.062),smoothstep(.4,3.,depth)),steep);
  body+=vec3(.05,.11,.05)*max(dot(N.xz,-uSunDir.xz),0.)*.4;
  float a=mix(.28,.83,smoothstep(.1,1.7,depth));
+ a*=1.-steep*.62;
  vec3 col=body*a*(1.-F)+refl*F; float al=1.-(1.-a)*(1.-F);
+ // soft sky colour caught on the faces of the ripples
+ float sheen=smoothstep(.02,.30,g.x*.55-g.y);
+ col+=mix(vec3(.030,.070,.150),vec3(.130,.070,.150),smoothstep(.45,.75,texture2D(tNoise,vec2(rs.x*.03,(rs.y-uTime*.8)*.011)).g))*sheen*steep;
  // sun glitter: a broad golden path broken into hot sparkles
  vec3 H=reflect(-V,N); float sd=max(dot(H,uSunDir),0.);
  float spark=texture2D(tNoise,vec2(rs.x*.23+uTime*.03,(rs.y-uTime*1.7)*.21)).a*texture2D(tNoise,vec2(rs.x*.41-uTime*.025,(rs.y-uTime*2.2)*.33)).g;
@@ -85,6 +92,23 @@ void main(){
  float foam=clamp(smoothstep(.05,.75,foamB*(.35+lace*.9+smoothstep(.5,.75,fn)*.6))+edge*smoothstep(.34,.62,fn+lace*.12)*.85,0.,1.);
  vec3 fc=vec3(.52,.50,.60)+vec3(.9,.45,.2)*pow(max(dot(-V,uSunDir),0.),4.)+vec3(.35,.2,.1)*fn;
  col=mix(col,fc*(.82+.3*n2),foam*.85); al=mix(al,1.,foam*.85);
+ float close=1.-smoothstep(35.,110.,dist);
+ // thin flow lines drawn out along the current
+ float line=(1.-smoothstep(.0,.035,abs(n1-n2)))*smoothstep(.42,.70,texture2D(tNoise,vec2(rs.x*.052+wob*.1,(rs.y-uTime*1.3)*.012)).a);
+ col+=vec3(.060,.135,.165)*line*steep*close;
+ // fallen cottonwood leaves riding the current, gathered into loose rafts
+ if(dist<90.){
+  vec2 lq=vec2(rs.x+wob*1.6,rs.y-uTime*1.25)/1.15; vec2 id=floor(lq), f=fract(lq)-.5;
+  float h1=fract(sin(dot(id,vec2(41.3,289.1)))*43758.5453), h2=fract(h1*91.7), h3=fract(h1*677.3);
+  if(h1<smoothstep(.42,.75,texture2D(tNoise,id*vec2(.023,.0071)).r)*.42){
+   f-=vec2(h2-.5,h3-.5)*.55; float an=h2*6.283+sin(uTime*.6+h3*9.)*.7; f=mat2(cos(an),sin(an),-sin(an),cos(an))*f;
+   float len=.085+.06*h3; float r=length(f*vec2(1.,1.75))+abs(f.y)*.25; float aa=fwidth(lq.x)*1.2+.004;
+   float leaf=(1.-smoothstep(len-aa,len+aa,r))*close;
+   vec3 lc=mix(vec3(.62,.34,.015),vec3(.20,.21,.025),step(.72,h2)); lc=mix(lc,vec3(.95,.60,.05),step(.86,h3));
+   lc*=(.55+.6*smoothstep(-.06,.06,f.y))*(1.-.5*smoothstep(.012,.0,abs(f.y))); 
+   col=mix(col,lc*.62,leaf); al=mix(al,1.,leaf);
+  }
+ }
  float soft=smoothstep(-.02,.09,depth); col*=soft; al*=soft;
  col=haze(col,vW-cameraPosition);
  gl_FragColor=vec4(col,al);

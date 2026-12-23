@@ -1,4 +1,4 @@
-// node tools/posters.mjs [--candidates] : renders the live picker panels and saves public/posters/{eagle,hawk,owl}.jpg (720x1280).
+// node tools/posters.mjs [bird ...] [--candidates] : renders the live picker panels and saves public/posters/{eagle,hawk,owl,harris}.jpg (720x1280).
 // --candidates writes several frames per bird to shots/poster-<id>-<n>.jpg for choosing the values in PICK.
 import { chromium } from 'playwright';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -6,13 +6,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 // phase: wingbeat (radians) for the flying birds. wait: extra settle seconds, moves the prey.
 // time: world clock at the shutter. It fixes bank, camera drift, head tilt and where the owl's sound ring is (away from the bird here).
 // zoom: tightens the lens a little over the live picker so the bird reads large on a small card.
-const PICK = { eagle: { phase: 2.6, wait: 0, time: 6.5, zoom: 1.14 }, hawk: { phase: 2.6, wait: 0.5, time: 7, zoom: 1.14 }, owl: { phase: 0, wait: 0.9, time: 12, zoom: 1.32 } };
-const RATE = { eagle: 10, hawk: 14, owl: 13 }, DT = 1 / 30, candidates = process.argv.includes('--candidates');
+const PICK = { eagle: { phase: 2.6, wait: 0, time: 6.5, zoom: 1.14 }, hawk: { phase: 2.6, wait: 0.5, time: 7, zoom: 1.14 }, owl: { phase: 0, wait: 0.9, time: 12, zoom: 1.32 }, harris: { phase: 0, wait: 0.6, time: 9, zoom: 1.32 } };
+const RATE = { eagle: 10, hawk: 14, owl: 13, harris: 14 }, DT = 1 / 30, candidates = process.argv.includes('--candidates');
 
 mkdirSync('public/posters', { recursive: true }); mkdirSync('shots', { recursive: true });
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 try {
-  const page = await browser.newPage({ viewport: { width: 2160, height: 1280 } });
+  const page = await browser.newPage({ viewport: { width: 2880, height: 1280 } });
   const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
   await page.goto((process.env.BASE || 'http://localhost:5199') + '/?q=ultra&shot=1');
   await page.waitForFunction(() => window.__ready, null, { timeout: 60000 }).catch(() => { throw new Error('game did not become ready: ' + errors.slice(0, 3).join(' | ')); });
@@ -40,7 +40,8 @@ try {
     return { buf: Buffer.from(out.data, 'base64'), q: out.q, rect };
   };
 
-  for (const id of ['eagle', 'hawk', 'owl']) {
+  const only = process.argv.slice(2).filter((a) => PICK[a]);
+  for (const id of only.length ? only : Object.keys(PICK)) {
     if (candidates) {
       for (let n = 0; n < 4; n++) {
         const s = await shoot(id, [0, 1.2, 2.6, 4.4][n], id === 'owl' ? n * 0.9 : 0);

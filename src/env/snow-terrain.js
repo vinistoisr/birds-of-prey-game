@@ -62,6 +62,15 @@ ${ground ? '' : `  { float lump=n3(vWP*9.)*.65+n3(vWP*27.)*.35; totalEmissiveRad
   // ice mirrors the sky
   float fr=pow(1.-clamp(V.y,0.,1.),4.);
   totalEmissiveRadiance+=gIce*mix(vec3(.002,.008,.022),vec3(.025,.085,.13),fr)*(1.+n2(vWP.xz*.35+uTime*.02));
+${ground ? `  // spindrift: thin powder snaking low over the pack on the wind, in gusting fronts
+  if(dist<110.&&gIce<.9){
+   vec2 p=vWP.xz; float u=dot(p,vec2(.93,.36))-uTime*3.4, v=dot(p,vec2(-.36,.93));
+   v+=sin(dot(p,vec2(.93,.36))*.23-uTime*1.1)*1.3+n2(p*.085+vec2(uTime*.05,0.))*7.;
+   float gust=smoothstep(.46,.74,n2(vec2(u*.045,v*.12)));
+   float snake=smoothstep(.52,.86,n2(vec2(u*.17,v*1.25)))*(.45+1.1*n2(vec2(u*.8-uTime*1.3,v*4.2)));
+   float drift=gust*snake*(1.-gIce)*(1.-smoothstep(55.,110.,dist));
+   totalEmissiveRadiance+=vec3(.085,.135,.27)*drift*(.55+.9*lit);
+  }` : ''}
   // glints: one tilted crystal per cell, cells grow with distance so they stay near pixel size
   if(dist<170.&&gIce<.5){
    float lv=log2(max(dist*.0042,.022)); float fl=floor(lv), bl=lv-fl; float spark=0.; vec3 hue=vec3(1.);
@@ -72,11 +81,11 @@ ${ground ? '' : `  { float lump=n3(vWP*9.)*.65+n3(vWP*27.)*.35; totalEmissiveRad
     vec3 mn=normalize(vec3(h.x-.5,.55,h.y-.5));
     float sp=pow(max(dot(mn,H),0.),260.)*3.;
     float view=fract(h3*13.7+dot(V,vec3(9.1,5.3,11.7)));
-    sp+=smoothstep(.93,1.,view)*step(.72,h3)*1.2;
+    sp+=smoothstep(.91,1.,view)*step(.66,h3)*1.6;
     sp*=(1.-smoothstep(.07,.2,d))*(.65+.35*sin(uTime*(2.+h.x*5.)+h.y*30.));
     float w=i==0?1.-bl:bl; spark+=sp*w; if(sp>.05) hue=.75+.25*cos(6.283*(h3*3.+vec3(0.,.33,.67)));
    }
-   totalEmissiveRadiance+=hue*vec3(.75,.88,1.2)*spark*(.25+1.0*lit)*7.*(1.-smoothstep(90.,170.,dist));
+   totalEmissiveRadiance+=hue*vec3(.75,.88,1.2)*spark*(.30+1.0*lit)*9.5*(1.-smoothstep(90.,170.,dist));
   }
  }`);
   };

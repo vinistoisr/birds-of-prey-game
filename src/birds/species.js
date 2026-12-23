@@ -33,14 +33,14 @@ export const SPEC = {
     tail: { n: 12, len: 0.300, w: 0.070, spread: 0.62, base: [0, 0.018, -0.285], round: 0.10, cov: [C('#f7f4ec'), C('#f1ece0')] },
     leg: { hip: [0.050, -0.040, -0.008], thigh: 0.108, thighR: 0.046, tarsus: 0.092, tr: 0.0112, toe: 0.070, claw: 0.036, skin: C('#f2ab17'), feathered: false },
     paint(x, y, z, up, n, c, fx) {
-      const nz = vnoise(x * 90 + 7, z * 110) - 0.5; const hood = smooth(0.205, 0.245, z + nz * 0.035 + (n - 0.5) * 0.022 + Math.min(0, y) * 0.16);
+      const nz = vnoise(x * 90 + 7, z * 110) - 0.5; const hood = smooth(0.205, 0.245, z + nz * 0.030 + (n - 0.5) * 0.007 + Math.min(0, y) * 0.16);
       const tail = smooth(-0.205, -0.245, z + (n - 0.5) * 0.02);
       set(c, E.brown, E.brown2, n * 0.75 + up * 0.15); const w = Math.max(hood, tail); if (w > 0.5) set(c, E.white, E.white2, n * 0.45 + (up < -0.5 ? 0.15 : 0));
       fx.set(0, w > 0.5 ? 0 : 0.12, w > 0.5 ? 0 : 0.55, 0);
     },
     covert(row, v, under, n, c, fx) {
       if (under) { set(c, C('#382416'), C('#6a4d34'), n * 0.85 + (row === 3 ? 0.15 : 0)); fx.set(0, 0.12, 0.6, 0); return; }
-      set(c, C('#2e1e12'), C('#6d4d31'), n * 0.65 + (row === 2 ? 0.2 : row === 3 ? 0.05 : 0)); fx.set(0, 0.14, row === 3 ? 0.35 : 0.65, 0);
+      set(c, C('#2b1c11'), C('#80603f'), n * 0.6 + [0.34, 0.24, 0.10, -0.12][row]); fx.set(0, 0.16, row === 3 ? 0.62 : 0.8, 0.25);
     },
     prim: { base: '#191310', edge: '#2d231b', bars: 0, pale: '#57483a', under: 1.7, notch: 0.42 }, sec: { base: '#231811', edge: '#3f2f22', bars: 0, pale: '#4b3a2b', under: 1.6, notch: 0 },
     tailF: { base: '#f6f2e8', edge: '#ffffff', bars: 0, pale: '#d8cfbd', under: 1.15, notch: 0 }, legColor: C('#2a1b10'), barFreq: 500,
@@ -85,10 +85,10 @@ export const SPEC = {
         const patagial = (row === 0 || (row === 1 && n > 0.6)) && v > 0.15 && v < 2.05, comma = row >= 2 && v > 1.95 && v < 2.45; if (patagial || comma) { set(c, H.band, H.back, n); fx.set(0, 0.3, 0.3, 0); }
         return;
       }
-      set(c, H.back, H.back2, n * 0.7 + (row === 2 ? 0.1 : 0)); if (n > 0.8 && row > 1 && v < 0.9) c.lerp(H.scap, 0.15); fx.set(0, 0.25, 0.55, 0);
+      set(c, H.back, H.back2, n * 0.75 + [0.25, 0.15, 0.05, -0.1][row]); if (n > 0.8 && row > 1 && v < 0.9) c.lerp(H.scap, 0.15); fx.set(row === 3 ? 0.35 : 0, 0.3, 0.8, 0.2);
     },
     prim: { base: '#4a3626', edge: '#2a1c13', bars: 7, bar: '#221710', pale: '#efe4d0', under: 1.65, notch: 0.34, darkTip: 0.62 }, sec: { base: '#5b4330', edge: '#2e1f15', bars: 7, bar: '#2a1c13', pale: '#e9dcc4', under: 2.0, notch: 0, darkTip: 0.86 },
-    tailF: { base: '#b4481a', edge: '#cc642c', bars: 0, pale: '#df8a50', under: 1.3, notch: 0, band: '#2a130a', tip: '#f0e0c8' }, legColor: C('#d9b98d'), barFreq: 600,
+    tailF: { base: '#9c431f', edge: '#b85c30', bars: 0, pale: '#df8a50', under: 1.3, notch: 0, band: '#2a130a', tip: '#f0e0c8' }, legColor: C('#d9b98d'), barFreq: 600,
   },
   owl: {
     seed: 37, lengthFront: 0.135, comp: 1.2, dihedral: 0.05, hunch: 0.014,
@@ -117,11 +117,37 @@ export const SPEC = {
     },
     covert(row, v, under, n, c, fx) {
       if (under) { set(c, C('#efe6d4'), C('#bda88a'), n * 0.8); fx.set(0.6, 0.15, 0, 0); return; }
-      set(c, O.back, O.back2, n * 0.9 + (row === 3 ? 0.15 : 0)); if (n > 0.86 && row > 0) c.lerp(O.front, 0.6); fx.set(0.45, 0.8, 0.25, 0.1);
+      set(c, O.back, O.back2, n * 0.9 + [0.05, 0, 0.05, 0.2][row]); if (n > 0.86 && row > 0) c.lerp(O.front, 0.6); fx.set(0.45, 0.8, 0.25, 0.1);
     },
     prim: { base: '#705e4b', edge: '#483a2d', bars: 7, bar: '#332820', pale: '#b7a286', under: 1.12, notch: 0.10, soft: 1 }, sec: { base: '#6e5c49', edge: '#473a2d', bars: 6, bar: '#362b22', pale: '#b09b80', under: 1.12, notch: 0, soft: 1 },
     tailF: { base: '#a08c72', edge: '#6b5a48', bars: 7, bar: '#352b21', pale: '#e2d4bd', under: 1.3, notch: 0, soft: 1 }, legColor: C('#d9cbb4'), barFreq: 520, rust: O.rust,
   },
+};
+
+// ---- Harris's hawk: the red-tail's build with a longer tail and legs and broad paddle wings. Chocolate body, chestnut shoulders and thighs, black and white tail
+const R = { choc: C('#21130b'), choc2: C('#553420'), chest: C('#542c17'), chest2: C('#8a5432'), white: C('#f6f0e2'), white2: C('#dccfb8'), lore: C('#d9a71f') };
+SPEC.harris = {
+  ...SPEC.hawk, seed: 53, dihedral: 0.10, hunch: 0.016,
+  eye: { ...SPEC.hawk.eye, iris: '#6b3514', iris2: '#2a1006', pupil: 0.54, ring: C('#e0ac24'), brow: 0.0046, glow: 0.13 },
+  beak: { ...SPEC.hawk.beak, L: 0.033, D: 0.0235, base: C('#f0bd22'), mid: C('#7d8794'), tip: C('#0e0f13'), gape: C('#ecb322') },
+  wing: { ...SPEC.hawk.wing, hum: 0.112, ulna: 0.132, prim: 0.288, primW: 0.056, sec: 0.226, secW: 0.054, slot: 0.9 },
+  tail: { ...SPEC.hawk.tail, len: 0.262, w: 0.052, spread: 0.62, round: 0.08, cov: [C('#f3ecdc'), C('#fffaf0')] },
+  leg: { ...SPEC.hawk.leg, thigh: 0.070, thighR: 0.028, tarsus: 0.086, tr: 0.0066, toe: 0.043, claw: 0.024, skin: C('#f0b91c') },
+  paint(x, y, z, up, n, c, fx) {
+    const nz = vnoise(x * 80 + 5, z * 80) - 0.5;
+    if (z > 0.214 - Math.abs(y - 0.0455) * 1.2 && Math.abs(x) > 0.005 && y > 0.038 && y < 0.053) { set(c, R.lore, C('#e8c45a'), n); fx.set(0, 0, 0, 0); return; } // bare yellow face in front of the eye
+    if (z < -0.118 + nz * 0.02) { set(c, R.white, R.white2, n * 0.6); fx.set(0, 0, 0, 0); return; } // white rump and vent
+    set(c, R.choc, R.choc2, n * 0.7 + clamp(up) * 0.18 + nz * 0.2);
+    const flank = smooth(0.2, -0.35, up) * smooth(0.05, -0.02, z) * smooth(-0.13, -0.06, z); c.lerp(mix(R.chest, R.chest2, n), flank * 0.55); // rust seeping into the belly and flanks
+    fx.set(0, 0.10, 0.35, 0.10);
+  },
+  covert(row, v, under, n, c, fx) {
+    if (under) { set(c, R.chest, R.chest2, n * 0.9); if (row === 3) c.lerp(R.choc2, 0.55); fx.set(0, 0.12, 0.3, 0); return; }
+    if (row < 2) { set(c, R.chest, R.chest2, n * 0.85 + (row ? 0 : 0.18)); if (row === 1) c.lerp(R.choc2, smooth(0.55, 0.95, n) * 0.6); fx.set(0, 0.14, 0.55, 0); return; }
+    set(c, R.choc, R.choc2, n * 0.8 + (row === 2 ? 0.15 : -0.05)); if (row === 2 && n > 0.75) c.lerp(R.chest, 0.6); fx.set(0, 0.14, 0.7, 0.15);
+  },
+  prim: { base: '#1b1411', edge: '#2e211a', bars: 0, pale: '#5a473a', under: 1.8, notch: 0.36 }, sec: { base: '#251a14', edge: '#3d2c22', bars: 6, bar: '#17100c', pale: '#5e4838', under: 1.7, notch: 0 },
+  tailF: { base: '#14100e', edge: '#2a211c', bars: 0, pale: '#3a2f28', under: 1.5, notch: 0, tip: '#f8f2e6', tipAt: 0.90, root: '#f8f2e6', rootTo: 0.36 }, legColor: C('#66361d'), barFreq: 600,
 };
 
 /** interpolate the outline at z (clamped): {y, w, up, dn} */

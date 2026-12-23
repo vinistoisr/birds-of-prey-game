@@ -8,16 +8,20 @@ const K = {
   salmon: { scale: 1.45, walk: 1.1, run: 6.0, notice: 42, burst: 5.0 },
   vole: { scale: 1.9, walk: 1.0, run: 4.6, notice: 34, burst: 4.0 },
   hare: { scale: 1.4, walk: 1.2, run: 6.4, notice: 30, burst: 4.8 },
+  krat: { scale: 1.55, walk: 1.2, run: 6.0, notice: 32, burst: 5.2 },
+  sidewinder: { scale: 1.45, walk: 0.55, run: 2.3, notice: 24, burst: 2.8 },
 };
+const TRACKS = { vole: 1, sidewinder: 1 }; // these leave marks the player can follow
 const GROUNDS = 4, SPREAD = 15; const TRAIL = 26; const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _s = new THREE.Vector3();
 export class Herd {
-  constructor(env, kind, count, q, onEvent) {
-    this.env = env; this.kind = kind; this.k = K[kind]; this.on = onEvent || (() => {}); this.level = 1; this.list = []; this.sources = []; this.grounds = [];
+  /** prey: one kind, or a list of kinds dealt out in turn */
+  constructor(env, prey, count, q, onEvent) {
+    const mix = [].concat(prey), kind = mix[0]; this.env = env; this.kind = kind; this.on = onEvent || (() => {}); this.level = 1; this.list = []; this.sources = []; this.grounds = [];
     this.moteGeo = new THREE.SphereGeometry(1, 8, 6); this.moteMat = new THREE.MeshBasicMaterial();
-    for (let i = 0; i < count; i++) { const o = createPrey(kind, q); const rare = i === count - 1 && count > 8, sc = this.k.scale * (rare ? 1.32 : 1); o.group.scale.setScalar(sc); o.group.rotation.order = 'YXZ'; env.scene.add(o.group);
+    for (let i = 0; i < count; i++) { const kd = mix[i % mix.length], k = K[kd], o = createPrey(kd, q); const rare = i === count - 1 && count > 8, sc = k.scale * (rare ? 1.32 : 1); o.group.scale.setScalar(sc); o.group.rotation.order = 'YXZ'; env.scene.add(o.group);
       const mote = new THREE.Mesh(this.moteGeo, this.moteMat); mote.layers.set(LAYER_MARK); mote.userData.glow = 0; env.scene.add(mote);
-      this.list.push({ id: i, o, mote, rare, sc, g: null, back: 0, pos: new THREE.Vector3(), yaw: 0, turn: 0, speed: 0, want: 0, state: 'move', timer: 0, alert: 0, off: 0, offWant: 0, glow: 0, hidden: false, noise: 0, ping: 0, jink: 0, jinkYaw: 0, cover: null, caught: false, gone: 0, step: 0, tr: 0, leapV: 0 }); }
-    if (kind === 'vole') { this.marks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), this.moteMat, count * TRAIL); this.marks.layers.set(LAYER_MARK); this.marks.userData = { glow: 0, mark: 0.3 }; this.marks.frustumCulled = false; this.age = new Float32Array(count * TRAIL).fill(99); this.markPos = Array.from({ length: count * TRAIL }, () => new THREE.Vector3(0, -999, 0)); env.scene.add(this.marks); }
+      if (rare) this.rareKind = kd; this.list.push({ id: i, kind: kd, k, o, mote, rare, sc, g: null, back: 0, pos: new THREE.Vector3(), yaw: 0, turn: 0, speed: 0, want: 0, state: 'move', timer: 0, alert: 0, off: 0, offWant: 0, glow: 0, hidden: false, noise: 0, ping: 0, jink: 0, jinkYaw: 0, cover: null, caught: false, gone: 0, step: 0, tr: 0, leapV: 0 }); }
+    this.rareKind ||= kind; if (mix.some((x) => TRACKS[x])) { this.marks = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 7).rotateX(-Math.PI / 2), this.moteMat, count * TRAIL); this.marks.layers.set(LAYER_MARK); this.marks.userData = { glow: 0, mark: 0.3 }; this.marks.frustumCulled = false; this.age = new Float32Array(count * TRAIL).fill(99); this.markYaw = new Float32Array(count * TRAIL).fill(9); this.markPos = Array.from({ length: count * TRAIL }, () => new THREE.Vector3(0, -999, 0)); env.scene.add(this.marks); }
   }
   /** head up and watching, or for a salmon down deep: the wrong moment to dive */
   looking(p) { return this.kind === 'salmon' ? p.off < -0.95 && p.state !== 'leap' : p.state === 'freeze'; }
@@ -57,14 +61,14 @@ export class Herd {
   }
   /** hero framing for the picker panels */
   place(at) { this.list.forEach((p, i) => { this.spawn(p, at, 0.5 + i * 0.7, 2 + i * 2.2); p.alert = -99; }); }
-  startJink(p, side) { const k = this.k; p.jink = 0.16 + Math.random() * 0.08; p.jinkYaw = p.yaw + side * (0.9 + Math.random() * 0.9); p.speed = k.burst * (0.85 + 0.06 * Math.min(12, this.level)); p.state = 'flee'; p.timer = 2; }
+  startJink(p, side) { const k = p.k; p.jink = 0.16 + Math.random() * 0.08; p.jinkYaw = p.yaw + side * (0.9 + Math.random() * 0.9); p.speed = k.burst * (0.85 + 0.06 * Math.min(12, this.level)); p.state = 'flee'; p.timer = 2; }
   nearestCover(p, max) { let b = null, bd = max; for (const c of this.env.covers) { const d = Math.hypot(c.x - p.pos.x, c.z - p.pos.z); if (d < bd) { bd = d; b = c; } } return b; }
   update(dt, t, ctx) { // ctx: {pos, speed, cruise, perched, diving, target, stats, sunBehind, freezeAI, camera}
-    const { k, env, kind } = this, lv = this.level - 1, spd = 1 + Math.min(0.9, lv * 0.075), nR = k.notice * (1 + Math.min(1.2, lv * 0.07)) * ctx.stats.detect; const night = kind === 'hare';
+    const { env, kind } = this, lv = this.level - 1, spd = 1 + Math.min(0.9, lv * 0.075), nK = (1 + Math.min(1.2, lv * 0.07)) * ctx.stats.detect; const night = kind === 'hare';
     if (this.grounds.length) this.roam(dt, ctx);
     for (const p of this.list) {
       if (p.caught) { p.gone += dt; if (p.back && this.level >= p.back) this.release(p, ctx.pos); continue; }
-      const d = p.pos.distanceTo(ctx.pos); p.dist = d;
+      const k = p.k, nR = k.notice * nK, d = p.pos.distanceTo(ctx.pos); p.dist = d;
       // noticing
       if (p.alert > -10) { const near = clamp(1 - d / nR); let rate = near * near * (0.35 + 0.9 * ctx.speed / ctx.cruise) * 1.5; rate *= (this.looking(p) ? (this.wary ? 1.7 : 1) : 0.6) * (p.rare ? 1.25 : 1); if (ctx.perched) rate *= 0.08; if (p === ctx.target && ctx.diving) rate *= ctx.stats.warn * (ctx.sunBehind && ctx.stats.sun ? 0.5 : 1) * 0.8; if (p.hidden) rate = 0; p.alert = clamp(p.alert + (rate > 0.02 ? rate : -0.14) * dt, 0, 1); }
       p.timer -= dt; const F = env.preyField(p.pos.x, p.pos.z);
@@ -88,12 +92,13 @@ export class Herd {
       const surf = this.surface(p.pos); if (kind === 'salmon') { const bed = env.heightAt(p.pos.x, p.pos.z); p.pos.y = Math.max(surf + p.off, Math.min(surf - 0.12, bed + 0.22)); if (p.state === 'leap') p.pos.y = surf + p.off; } else p.pos.y = surf + p.off;
       this.pose(p, dt, t);
       // how brightly this animal stands out: motion for eyes, noise for ears
-      const mv = clamp(p.speed / (k.walk * 1.5)); let g = night ? 0.05 + 0.95 * mv : kind === 'vole' ? 0.12 + 0.88 * mv : 0.42 + 0.58 * mv; if (kind === 'salmon') g *= lerp(1, 0.45, clamp((-p.off - 0.6) / 1.2)); if (p.state === 'leap') g = 1.5; if (p.hidden) g = ctx.stats.cover ? 0.16 : 0; if (p.ping > 0) { p.ping -= dt * 0.36; g = Math.max(g, p.ping); } if (p === ctx.target) g = Math.max(g, 0.5) * 1.3;
+      const mv = clamp(p.speed / (k.walk * 1.5)); let g = night ? 0.05 + 0.95 * mv : kind !== 'salmon' ? 0.12 + 0.88 * mv : 0.42 + 0.58 * mv; if (kind === 'salmon') g *= lerp(1, 0.45, clamp((-p.off - 0.6) / 1.2)); if (p.state === 'leap') g = 1.5; if (p.hidden) g = ctx.stats.cover ? 0.16 : 0; if (p.ping > 0) { p.ping -= dt * 0.36; g = Math.max(g, p.ping); } if (p === ctx.target) g = Math.max(g, 0.5) * 1.3;
       g *= 1 - smooth(ctx.stats.range * 0.8, ctx.stats.range * 1.12, d); p.glow = damp(p.glow, g, g > p.glow ? 9 : 3.5, dt); p.noise = night ? p.glow : 0;
-      if (this.marks) { p.markT = (p.markT || 0) + p.speed * dt; if (p.markT > 0.55) { p.markT = 0; const j = p.id * TRAIL + ((p.mi = ((p.mi || 0) + 1) % TRAIL)); this.age[j] = 0; this.markPos[j].copy(p.pos); this.markPos[j].y += 0.03; } }
+      if (this.marks && TRACKS[p.kind]) { p.markT = (p.markT || 0) + p.speed * dt; if (p.markT > (p.kind === 'sidewinder' ? 0.34 : 0.55)) { p.markT = 0; const j = p.id * TRAIL + ((p.mi = ((p.mi || 0) + 1) % TRAIL)); this.age[j] = 0; this.markPos[j].copy(p.pos); this.markYaw[j] = p.kind === 'sidewinder' ? p.yaw + 0.95 : 9; this.markPos[j].y += 0.03; } }
       this.show(p, ctx.camera);
     }
-    if (this.marks) { for (let i = 0; i < this.age.length; i++) { this.age[i] += dt; const a = this.age[i], s = a < 14 ? 0.10 * (1 - a / 14) + 0.02 : 0; _m.makeScale(s, s, s).setPosition(this.markPos[i]); this.marks.setMatrixAt(i, _m); } this.marks.instanceMatrix.needsUpdate = true; }
+    if (this.marks) { for (let i = 0; i < this.age.length; i++) { this.age[i] += dt; const a = this.age[i], s = a < 14 ? 0.10 * (1 - a / 14) + 0.02 : 0; const y = this.markYaw[i]; if (y === 9) _m.makeScale(s, s, s).setPosition(this.markPos[i]); else _m.compose(this.markPos[i], _q.setFromEuler(_e.set(0, y, 0)), _s.set(s * 0.35, 1, s * 2.7)); // a snake leaves a ladder of slanted bars
+  this.marks.setMatrixAt(i, _m); } this.marks.instanceMatrix.needsUpdate = true; }
     this.sources.length = 0; if (night) { const L = this.list.filter((p) => !p.caught && p.glow > 0.08).sort((a, b) => a.dist - b.dist); for (let i = 0; i < Math.min(8, L.length); i++) { const s = (this._src ||= Array.from({ length: 8 }, () => new THREE.Vector4()))[i]; s.set(L[i].pos.x, this.surface(L[i].pos), L[i].pos.z, Math.min(1, L[i].glow)); this.sources.push(s); } }
   }
   pose(p, dt, t) {

@@ -38,17 +38,29 @@ function tube(pts, radii, sides, seed, { gnarl = 0.12, uv = null, vScale = 0.5, 
   return geo(pos, null, uvs, idx, col ? cols : null);
 }
 
+/** the same path through a spline, so bare limbs do not show their segments. swell = [metres, extra radius] collar at the start */
+function smoothPath(pts, radii, k = 5, swell = null) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal'), n = (pts.length - 1) * k, P = [], R = []; let len = 0;
+  for (let i = 0; i <= n; i++) {
+    const f = (i / n) * (pts.length - 1), j = Math.min(pts.length - 2, f | 0), p = curve.getPoint(i / n);
+    if (i) len += p.distanceTo(P[i - 1]);
+    P.push(p); R.push(lerp(radii[j], radii[j + 1], f - j) + (swell ? swell[1] * (1 - smooth(swell[0] - 0.3, swell[0] + 0.35, len)) : 0));
+  }
+  return [P, R];
+}
+
 /** Lumpy pillow of snow lying along the top of a limb or log. thinAt = point kept shallow for feet. */
-function snowCap(pts, radii, thick, seed, thinAt = null, fine = false) {
+function snowCap(pts, radii, thick, seed, thinAt = null, fine = false, spread = 1.45, keep = 0.22) {
   const pos = [], uvs = [], idx = [], S = fine ? 10 : 6, n = (pts.length - 1) * (fine ? 7 : 2) + 1;
   const curve = new THREE.CatmullRomCurve3(pts), side = V3(), up = V3(), d = V3(), p = V3();
   for (let i = 0; i < n; i++) {
     const t = i / (n - 1), f = t * (pts.length - 1), k = Math.min(pts.length - 2, f | 0), rr = lerp(radii[k], radii[k + 1], f - k);
     curve.getPoint(t, p); curve.getTangent(t, d); side.crossVectors(d, UP).normalize(); up.crossVectors(side, d).normalize();
-    const end = smooth(0, 0.07, t) * smooth(1, 0.93, t), feet = thinAt ? lerp(0.22, 1, smooth(0.09, 0.28, p.distanceTo(thinAt))) : 1;
+    const end = smooth(0, 0.07, t) * smooth(1, 0.93, t), feet = thinAt ? lerp(keep, 1, smooth(0.09, 0.28, p.distanceTo(thinAt))) : 1;
     const th = thick * end * feet * (0.45 + 1.1 * vnoise(t * pts.length * 1.9 + seed, seed * 3.1) + (vnoise(t * pts.length * 6.3, seed) - 0.5) * 0.5);
     for (let s = 0; s <= S; s++) {
-      const a = lerp(-1.45, 1.45, s / S), c = Math.cos(a), r = rr * (0.94 + 0.14 * end);
+      const ragged = spread < 1.4 ? 0.7 + 0.6 * vnoise(t * pts.length * 5.3 + (s ? 3 : 9), seed) : 1;
+      const a = lerp(-spread, spread, s / S) * ragged, c = Math.cos(a), r = rr * (0.94 + 0.14 * end);
       const lift = c * r + th * Math.pow(Math.max(0, c), 0.7) * (1 + (vnoise(s * 1.9 + seed, t * pts.length * 4) - 0.5) * 0.7), out = Math.sin(a) * (r + th * 0.3 * c);
       pos.push(p.x + side.x * out + up.x * lift, p.y + side.y * out + up.y * lift, p.z + side.z * out + up.z * lift); uvs.push(s / S, t);
     }
@@ -167,20 +179,36 @@ function birchGeo(seed, h, far) {
 }
 
 /** Bare snag standing alone, with one level limb along +x to land on. */
-function snagGeo(seed, h, limbY) {
+function snagGeo(seed, h, limbY, det = 1) {
+  const n = (v) => Math.max(5, Math.round(v * det));
   const R = mulberry(seed), wood = [], snow = [];
   const tp = [], tr = []; let x = 0, z = 0;
   for (let i = 0; i <= 10; i++) { const t = i / 10; tp.push(V3(x, t * h - (i ? 0 : 0.8), z)); tr.push(lerp(h * 0.03, h * 0.012, t) * (i ? 1 : 1.5)); if (i) { x += (R() - 0.5) * 0.16; z += (R() - 0.5) * 0.16; } }
-  wood.push(tube(tp, tr, 10, seed, { gnarl: 0.24 }));
-  const top = tp[10];
+  wood.push(tube(...smoothPath(tp, tr, det < 0.6 ? 1 : det < 1 ? 2 : 4), n(20), seed, { gnarl: 0.2 }));
+  const top = tp[10], D = mulberry(seed * 7 + 5); // detail has its own dice
   for (let i = 0; i < 4; i++) wood.push(tube([top, V3(top.x + (R() - 0.5) * 0.6, top.y + 0.5 + R() * 1.4, top.z + (R() - 0.5) * 0.6)], [tr[10] * 0.55, 0.02], 5, i));
   snow.push(snowCap([V3(top.x - 0.75, top.y - 0.05, top.z), V3(top.x, top.y + 0.05, top.z), V3(top.x + 0.75, top.y - 0.05, top.z)], [0.3, 0.6, 0.3], 0.5, seed));
   snow.push(snowCap([V3(top.x, top.y - 0.05, top.z - 0.75), V3(top.x, top.y + 0.05, top.z), V3(top.x, top.y - 0.05, top.z + 0.75)], [0.3, 0.55, 0.3], 0.45, seed + 1));
   const f = Math.min(9.99, (limbY / h) * 10), at = tp[f | 0].clone().lerp(tp[(f | 0) + 1], f - (f | 0));
   const pts = [], rad = [];
   for (let i = 0; i <= 6; i++) { pts.push(V3(at.x + i * 0.72, limbY + (i === 6 ? 0.12 : 0), at.z + (i > 4 ? (i - 4) * 0.12 : 0))); rad.push(lerp(0.3, 0.13, i / 6)); }
-  wood.push(tube(pts, rad, 9, seed + 7, { gnarl: 0.1 }));
-  snow.push(snowCap(pts, rad, 0.2, seed + 3, pts[4]));
+  const [sp, sr] = smoothPath(pts, rad, Math.max(2, Math.round(6 * det)), [tr[f | 0], 0.14]);
+  wood.push(tube(sp, sr, n(18), seed + 7, { gnarl: 0.13 }));
+  // a ragged cap that leaves the bark showing down both sides
+  snow.push(snowCap(pts, rad, 0.1, seed + 3, pts[4], det === 1, 0.7, 0.45));
+  // broken twigs, knots and icicles, clear of the feet
+  for (let i = 0; i < Math.round(12 * det); i++) {
+    const g = 0.5 + D() * 5.3, j = g | 0, c = pts[j].clone().lerp(pts[j + 1], g - j), r = lerp(rad[j], rad[j + 1], g - j), side = D() < 0.5 ? -1 : 1, l = 0.12 + D() * D() * 0.7;
+    if (Math.abs(c.x - pts[4].x) < 0.4) continue;
+    const o = V3(c.x, c.y - r * 0.2, c.z + side * r * 0.7), m = V3(o.x + (D() - 0.3) * l * 0.5, o.y - (D() - 0.35) * l * 0.5, o.z + side * l * 0.6), e = V3(m.x + (D() - 0.3) * l * 0.5, m.y - (D() - 0.5) * l * 0.5, m.z + side * l * 0.3);
+    wood.push(tube([o, m, e], [0.022 + l * 0.035, 0.012 + l * 0.016, 0.004], n(6), i, { gnarl: 0.2 }));
+    if (i % 3 === 0) wood.push(tube([V3(c.x, c.y, c.z + side * r * 0.55), V3(c.x + 0.01, c.y + 0.01, c.z + side * (r + 0.035)), V3(c.x + 0.02, c.y + 0.02, c.z + side * (r + 0.05))], [r * 0.5, r * 0.33, 0.004], n(9), i + 2, { gnarl: 0.3 }));
+  }
+  for (let i = 0; i < Math.round(26 * det * det); i++) {
+    const g = 0.4 + D() * 5.4, j = g | 0, c = pts[j].clone().lerp(pts[j + 1], g - j), r = lerp(rad[j], rad[j + 1], g - j), l = 0.03 + D() * D() * 0.26;
+    c.z += (D() - 0.5) * r; c.y -= r * 0.85;
+    snow.push(tube([c, V3(c.x, c.y - l * 0.5, c.z), V3(c.x, c.y - l, c.z)], [0.008 + l * 0.05, 0.004 + l * 0.02, 0.001], 5, i, { gnarl: 0.15 }));
+  }
   // a short stub well above the limb, on the other side
   const k = Math.min(9, (f | 0) + 3), st = [tp[k], V3(tp[k].x - 1.1, tp[k].y + 0.5, tp[k].z + 0.2)];
   wood.push(tube(st, [tr[k] * 0.55, 0.03], 6, seed + 9, { gnarl: 0.3 })); snow.push(snowCap(st, [tr[k] * 0.55, 0.05], 0.1, seed + 11));
@@ -191,12 +219,12 @@ function snagGeo(seed, h, limbY) {
 function heroSnag(h) {
   const R = mulberry(4), P = h; const wood = [], snow = [];
   const tx = -1.25, tp = [], tr = []; for (let i = 0; i <= 10; i++) { const t = i / 10; tp.push(V3(tx - 0.12 * Math.sin(t * 3), t * (P + 3.2) - (i ? 0 : 0.8), -0.1 + 0.1 * Math.sin(t * 5))); tr.push(lerp(0.44, 0.17, t) * (i ? 1 : 1.5)); }
-  wood.push(tube(tp, tr, 14, 3, { gnarl: 0.3 }));
+  wood.push(tube(...smoothPath(tp, tr, 4), 22, 3, { gnarl: 0.24 }));
   for (const [k, a, l] of [[3, 2.4, 0.8], [5, -2.6, 0.7], [7, 2.9, 0.6], [6, 1.9, 0.6]]) { const q = tp[k]; wood.push(tube([q, V3(q.x + Math.cos(a) * l, q.y + 0.15, q.z + Math.sin(a) * l)], [0.09, 0.012], 6, k, { gnarl: 0.3 })); }
   for (let i = 0; i < 4; i++) { const q = tp[10]; wood.push(tube([q, V3(q.x + (R() - 0.5) * 0.3, q.y + 0.3 + R() * 0.7, q.z + (R() - 0.5) * 0.3)], [0.08, 0.008], 5, i)); }
   const pts = [V3(tx, P - 0.34, -0.08), V3(-0.72, P - 0.17, -0.02), V3(-0.3, P - 0.1, 0.01), V3(0, P - 0.1, 0), V3(0.34, P - 0.09, -0.03), V3(0.75, P - 0.04, -0.14), V3(1.15, P + 0.08, -0.32), V3(1.6, P + 0.3, -0.55)];
   const rad = [0.15, 0.108, 0.082, 0.078, 0.07, 0.056, 0.038, 0.012];
-  wood.push(tube(pts, rad, 12, 11, { gnarl: 0.1 }));
+  wood.push(tube(...smoothPath(pts, rad, 6, [0.36, 0.1]), 16, 11, { gnarl: 0.1 }));
   snow.push(snowCap(pts, rad, 0.036, 2, V3(0, P, 0), true));
   for (const [k, az, len, rise] of [[5, -1.2, 0.7, 0.5], [6, -0.5, 0.55, 0.15], [6, -2.2, 0.5, 0.8], [2, -2.1, 0.8, 0.35], [1, -1.4, 0.5, 0.7]]) { const b = limbPath(R, pts[k], az, len, rise, 4); const br = b.map((_, j) => lerp(rad[k] * 0.4, 0.004, j / 4)); wood.push(tube(b, br, 5, k)); if (rise < 0.3) snow.push(snowCap(b, br, 0.012, k)); }
   const ice = [];
@@ -251,8 +279,8 @@ export async function makeForest(q, U, heightAt, layout, heroSpot, tick) {
   const farDepth = new THREE.MeshDepthMaterial(); farDepth.onBeforeCompile = (s) => cardPatch(U, s); farDepth.customProgramCacheKey = () => 'farDepth';
   const birchMat = woodMaterial(U, birch, { snowy: 0.72, glow: 0.02, rough: 0.75 }), snagMat = woodMaterial(U, barkGrey, { snowy: 0.62 }), logMat = woodMaterial(U, barkDark, { snowy: 0.45 });
   // the landing snags: silvered wood and caps that catch the moon, so they read from far off
-  const perchMat = woodMaterial(U, barkGrey, { snowy: 0.62, glow: 0.16, color: new THREE.Color(1.8, 1.95, 2.3) });
-  const capMat = snowMaterial(U), perchCapMat = snowMaterial(U, { params: { emissive: new THREE.Color(0.16, 0.34, 0.75) } }), holeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const perchMat = woodMaterial(U, barkGrey, { snowy: 0.86, glow: 0.085, color: new THREE.Color(1.55, 1.6, 1.85) });
+  const capMat = snowMaterial(U), perchCapMat = snowMaterial(U, { params: { emissive: new THREE.Color(0.10, 0.23, 0.55) } }), holeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
 
   const obstacles = [], covers = [], perches = [];
   const R = mulberry(123);
@@ -263,7 +291,8 @@ export async function makeForest(q, U, heightAt, layout, heroSpot, tick) {
   const block = (x, z, r, c, h, y, open = sdf(x, z)) => { if (h > 4 && open > -40 && Math.hypot(x, z) <= RADIUS) obstacles.push({ x, z, r, c, top: y + h }); };
 
   // --- landing snags first, so trees keep clear of them
-  const snagVars = [snagGeo(21, 14, 9), snagGeo(34, 18, 12.5), snagGeo(55, 23, 15.5)];
+  const det = q.tier === 'low' || q.tier === 'mini' ? 0.45 : q.tier === 'medium' ? 0.7 : 1;
+  const snagVars = [snagGeo(21, 14, 9, det), snagGeo(34, 18, 12.5, det), snagGeo(55, 23, 15.5, det)];
   const snagLists = [make(), make(), make()], snagSpots = [{ x: heroSpot.x, z: heroSpot.z }];
   const offer = (x, z, fx, fz, gap) => {
     if (Math.hypot(x, z) > 655 || Math.abs(x - creekX(z)) < 7 || snagSpots.some((s) => Math.hypot(s.x - x, s.z - z) < gap)) return;

@@ -22,7 +22,7 @@ export function featherTexture(p, seed = 1, W = 128, H = 512) {
   if (p.bars) for (let i = 0; i < p.bars; i++) { const t = 0.12 + (i / p.bars) * 0.84; g.strokeStyle = p.bar; g.globalAlpha = p.soft ? 0.7 : 0.85; g.lineWidth = H * (p.soft ? 0.03 : 0.036); g.beginPath(); g.moveTo(-4, Y(t) + 12); g.quadraticCurveTo(rx * W, Y(t) - 12, W + 4, Y(t) + 9); g.stroke(); }
   g.globalAlpha = 1;
   if (p.darkTip) { const gr = g.createLinearGradient(0, Y(p.darkTip), 0, Y(1)); gr.addColorStop(0, p.edge + '00'); gr.addColorStop(0.5, p.edge); g.fillStyle = gr; g.fillRect(0, 0, W, Y(p.darkTip)); }
-  if (p.band) { g.fillStyle = p.band; g.fillRect(0, Y(0.90), W, H * 0.075); } if (p.tip) { g.fillStyle = p.tip; g.fillRect(0, 0, W, Y(0.945)); }
+  if (p.band) { g.fillStyle = p.band; g.fillRect(0, Y(0.90), W, H * 0.075); } if (p.tip) { g.fillStyle = p.tip; g.fillRect(0, 0, W, Y(p.tipAt || 0.945)); } if (p.root) { g.fillStyle = p.root; g.fillRect(0, Y(p.rootTo), W, H); }
   b.fillStyle = '#777'; b.fillRect(0, 0, W, H);
   for (let i = 0; i < 340; i++) for (const s of [-1, 1]) {
     const t = i / 340 + rnd() * 0.002, y = Y(t), l = (s < 0 ? rx : 1 - rx) * W, up = l * 0.62; const v = rnd();
@@ -65,11 +65,19 @@ export function featherGeometry(sx = 4, sz = 8, camber = 0.10, droop = 0.05, rx 
 }
 
 /** standard material that lets sun bleed through thin vanes. pattern: per vertex aFx (bars, mottle, pale edge, shaft streak) over aRest */
-export function featherMaterial(tex, { under = 1, rough = 0.72, trans = 0.5, a2c = true, sheen = 0, pattern = false, barFreq = 500, cut = 0.42 } = {}) {
+export function featherMaterial(tex, { under = 1, rough = 0.72, trans = 0.5, a2c = true, sheen = 0, pattern = false, barFreq = 500, cut = 0.42, flight = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: tex.map, bumpMap: tex.bump, bumpScale: 0.6, roughness: rough, metalness: 0, side: THREE.DoubleSide, alphaTest: cut, alphaToCoverage: a2c, vertexColors: pattern });
-  m.userData.trans = { value: trans };
+  m.userData.trans = { value: trans }; m.userData.bend = { value: new THREE.Vector4() }; // flight feathers: bend at the inner feather, at the outer feather, flutter, clock
   m.onBeforeCompile = (s) => {
     s.uniforms.uUnder = { value: under }; s.uniforms.uTrans = m.userData.trans; s.uniforms.uSheen = { value: sheen };
+    if (flight) { // air load curves each vane along its length, most at the outer feathers
+      s.uniforms.uBend = m.userData.bend;
+      s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>
+uniform vec4 uBend;
+float vaneBend(){ float k=min(float(gl_InstanceID)/${flight.toFixed(1)},1.); return mix(uBend.x,uBend.y,k*k)+uBend.z*sin(uBend.w*(31.+k*9.)+float(gl_InstanceID)*2.1)*(.3+k); }`)
+        .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nfloat vb=vaneBend(); objectNormal=normalize(objectNormal+vec3(0.,0.,-2.*vb*position.z));')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y+=vb*position.z*position.z; transformed.z-=.35*vb*vb*position.z;');
+    }
     if (pattern) {
       s.uniforms.uBarF = { value: barFreq };
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aFx;\nattribute vec3 aRest;\nvarying vec4 vFx;\nvarying vec3 vRest;')
@@ -94,10 +102,10 @@ float fNoise(vec3 x){ vec3 i=floor(x), f=fract(x); f=f*f*(3.-2.*f);
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 #if NUM_DIR_LIGHTS > 0
  { vec3 Lt=directionalLights[0].direction; float bk=max(-dot(normal,Lt),0.); float fw=pow(max(dot(-geometryViewDir,Lt),0.),3.); reflectedLight.directDiffuse+=directionalLights[0].color*diffuseColor.rgb*(bk*.35+fw*.8)*uTrans*vec3(1.,.82,.62);
-   float rm=pow(1.-abs(dot(normal,geometryViewDir)),3.); reflectedLight.directDiffuse+=directionalLights[0].color*rm*uSheen*max(dot(normal,Lt)*.5+.5,0.)*.1; }
+   float rm=pow(1.-abs(dot(normal,geometryViewDir)),3.); reflectedLight.directDiffuse+=directionalLights[0].color*rm*uSheen*max(dot(normal,Lt)*.5+.5,0.)*(.10+.22*fw)+directionalLights[0].color*diffuseColor.rgb*pow(1.-abs(dot(normal,geometryViewDir)),2.)*uSheen*.35*max(dot(normal,Lt)+.35,0.); }
 #endif`);
   };
-  m.customProgramCacheKey = () => (pattern ? 'feather-pattern' : 'feather');
+  m.customProgramCacheKey = () => (pattern ? 'feather-pattern' : 'feather' + flight);
   return m;
 }
 

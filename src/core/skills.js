@@ -33,6 +33,8 @@ export const SPECIES = {
     cruise: 9, dive: 36, turn: 1.25, range: 150, detect: 1.05, zoom: 9, radius: 0.62, preyCount: 16 },
   owl: { name: 'Great horned owl', latin: 'Bubo virginianus', prey: 'hare', place: 'Snow forest, midnight',
     cruise: 8, dive: 30, turn: 1.4, range: 120, detect: 0.6, zoom: 16, radius: 0.75, preyCount: 14 },
+  harris: { name: 'Harris\'s hawk', latin: 'Parabuteo unicinctus', prey: ['krat', 'sidewinder', 'krat'], place: 'Cactus desert, storm coming',
+    cruise: 9, dive: 34, turn: 1.4, range: 150, detect: 1, zoom: 10, radius: 0.65, preyCount: 14 },
 };
 export function stats(id, owned) {
   const s = SPECIES[id], h = (k) => owned.includes(k), m = (k, v) => (h(k) ? v : 1);

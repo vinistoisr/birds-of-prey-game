@@ -5,6 +5,7 @@ canvas { touch-action: none; }
 .bop, [data-bird='eagle'] { --a1: #f6b93f; --a2: #2fbfae; --sheen: #fff2c4; }
 [data-bird='hawk'] { --a1: #a77bff; --a2: #cf5f32; --sheen: #e9dcff; }
 [data-bird='owl'] { --a1: #63dcf2; --a2: #b7a6ff; --sheen: #eefcff; }
+[data-bird='harris'] { --a1: #2fe0b0; --a2: #e0408f; --sheen: #dffff2; }
 
 .bop {
   --ink: #f3ead7; --dim: rgba(243, 234, 215, .72); --faint: rgba(243, 234, 215, .34); --hair: rgba(243, 234, 215, .2);
@@ -81,7 +82,7 @@ canvas { touch-action: none; }
 .strip { position: absolute; inset: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; pointer-events: auto; touch-action: pan-x; overscroll-behavior: contain; scrollbar-width: none; }
 .strip::-webkit-scrollbar { display: none; }
 .bop .panel {
-  position: relative; flex: 0 0 33.3334%; height: 100%; scroll-snap-align: start; touch-action: pan-x; text-align: center;
+  position: relative; flex: 0 0 25%; height: 100%; scroll-snap-align: start; touch-action: pan-x; text-align: center;
   container-type: size; border-right: 1px solid var(--faint); transition: opacity .45s;
 }
 .bop .panel:last-child { border-right: 0; scroll-snap-align: end; }
@@ -111,7 +112,7 @@ canvas { touch-action: none; }
 
 @media (max-width: 759px) {
   .bop .panel { flex-basis: 40%; }
-  .bop .panel:nth-child(2) { scroll-snap-align: center; }
+  .bop .panel:nth-child(2), .bop .panel:nth-child(3) { scroll-snap-align: center; }
   .panel .info { padding: 0 9px; gap: 6px; }
   .panel .name { font-size: clamp(21px, 15cqw, 34px); }
   .panel .facts { flex-direction: column; gap: 6px; font-size: 16px; }

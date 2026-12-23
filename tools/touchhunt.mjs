@@ -1,10 +1,10 @@
-// node tools/touchhunt.mjs [panel 0-2] : whole hunts in real time with real touch events on the on-screen buttons only.
+// node tools/touchhunt.mjs [panel 0-3] : whole hunts in real time with real touch events on the on-screen buttons only.
 // tap: tap Dive, hold and let go in the window. keep: never lift after the dive tap until the window. early: let go too soon. perch: tap Perch when it is green
 import { chromium } from 'playwright';
 const panel = +(process.argv[2] || 0), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] });
 const x = await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }), p = await x.newPage(), errs = []; p.on('pageerror', (e) => errs.push(e.message));
 await p.goto((process.env.BASE || 'http://localhost:5199') + '/?q=low' + (process.env.QS || '')); await p.waitForFunction(() => window.__ready, null, { timeout: 45000 }); await p.waitForTimeout(500);
-await p.touchscreen.tap([60, 200, 370][panel], 300); await p.waitForFunction(() => __bop.G.state === 'play', null, { timeout: 40000 }); // phones load the world after the tap
+const at = await p.evaluate((i) => { const e = document.querySelectorAll('.panel')[i]; e.scrollIntoView({ inline: 'center' }); const r = e.getBoundingClientRect(); return [Math.min(innerWidth - 8, r.x + r.width / 2), r.y + r.height * 0.4]; }, panel); await p.waitForTimeout(700); const at2 = await p.evaluate((i) => { const r = document.querySelectorAll('.panel')[i].getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height * 0.4]; }, panel); await p.touchscreen.tap(at2[0], at2[1]); await p.waitForFunction(() => __bop.G.state === 'play', null, { timeout: 40000 }); // phones load the world after the tap
 const c = await x.newCDPSession(p), S = [90, 660], mid = (k) => p.evaluate((k) => { const q = document.querySelector('.t-' + k).getBoundingClientRect(); return [q.x + q.width / 2, q.y + q.height / 2]; }, k), D = await mid('dive'), P = await mid('perch'), F = await mid('flap');
 let stick = [...S], down = null; const pt = (a, id) => ({ x: a[0], y: a[1], id }), send = (type, touchPoints) => c.send('Input.dispatchTouchEvent', { type, touchPoints });
 await send('touchStart', [pt(S, 0)]);

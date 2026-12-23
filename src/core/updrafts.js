@@ -1,4 +1,4 @@
-// Visible thermals: each column is one draw of drifting matter on three rising helices and one draw of soaring birds.
+// Visible thermals: each column is one draw of long thin spiralling threads and heat shimmer, one of seeds and leaves circling upward, one of soaring birds.
 import * as THREE from 'three';
 import { mulberry } from '../lib/noise.js';
 
@@ -6,52 +6,95 @@ const TOP = 125, BIRDS = 6;
 
 // Linear HDR colours. The hawk column is seed fluff and chaff in late sun, the eagle column is mist and leaves off the water.
 const LOOK = {
-  hawk: { seed: 41, wisp: [1.5, 0.78, 0.24], fluff: [1.45, 0.98, 0.42], leafA: [1.25, 0.5, 0.035], leafB: [0.55, 0.11, 0.02], chaff: [1.2, 0.7, 0.16], wispA: 0.23, leaves: 0.24, bird: [0.035, 0.014, 0.022] },
-  eagle: { seed: 43, wisp: [0.95, 0.72, 0.86], fluff: [1.15, 0.95, 1.2], leafA: [1.5, 0.66, 0.05], leafB: [0.85, 0.2, 0.03], chaff: [1.35, 0.9, 0.5], wispA: 0.17, leaves: 0.34, bird: [0.022, 0.017, 0.045] },
+  hawk: { seed: 41, wisp: [2.1, 1.25, 0.45], fluff: [1.45, 0.98, 0.42], leafA: [1.25, 0.5, 0.035], leafB: [0.55, 0.11, 0.02], chaff: [1.2, 0.7, 0.16], wispA: 0.66, leaves: 0.34, bird: [0.035, 0.014, 0.022] },
+  eagle: { seed: 43, wisp: [0.95, 0.72, 0.86], fluff: [1.15, 0.95, 1.2], leafA: [1.5, 0.66, 0.05], leafB: [0.85, 0.2, 0.03], chaff: [1.35, 0.9, 0.5], wispA: 0.55, leaves: 0.42, bird: [0.022, 0.017, 0.045] },
+  harris: { seed: 47, wisp: [1.5, 1.0, 0.62], fluff: [1.2, 0.86, 0.55], leafA: [0.9, 0.62, 0.3], leafB: [0.42, 0.26, 0.14], chaff: [1.2, 0.8, 0.4], wispA: 0.6, leaves: 0.2, bird: [0.02, 0.014, 0.024] },
 };
 
-// aR: four randoms per instance. aK: kind (0 wisp, 1 fluff or droplet, 2 leaf, 3 chaff) and strand.
+// The path everything rises along: three strands wound around a waisted column that leans and wanders like heat haze.
+const PATH = /* glsl */`
+vec3 column(vec3 base, float H, float h, float strand, float off, float spread){
+  float id = dot(base.xz, vec2(.013, .021)); float y = h * H;
+  float R = mix(9., 18., smoothstep(.05, 1., h)) + 8. * exp(-h * 14.);
+  float ang = strand * 2.0944 + y * (.07 + .012 * strand) - uTime * .42 + off + sin(y * .07 - uTime * .3 + strand * 2.6 + id) * .5 + id;
+  vec3 p = base + vec3(cos(ang) * R * spread, y, sin(ang) * R * spread);
+  p.x += (sin(y * .047 - uTime * .23 + id * 3.) * 4. + sin(y * .13 - uTime * .5 + id) * 1.4) * smoothstep(0., .2, h);
+  p.z += (cos(y * .039 - uTime * .19 + id * 5.) * 4. + cos(y * .11 - uTime * .4) * 1.4) * smoothstep(0., .2, h);
+  return p;
+}`;
+
+// Threads: position.x = side, position.y = 0..1 tail to head. aT: phase, strand, radius, random. The last instances are short shimmer lines.
+const THREAD_VS = /* glsl */`
+attribute vec4 aT; attribute float aS;
+uniform float uTime, uTop; uniform vec3 uBird;
+varying float vA, vSide, vH, vLen, vShim, vSeed;
+${PATH}
+void main(){
+  vec3 base = modelMatrix[3].xyz; float H = uTop - base.y, id = dot(base.xz, vec2(.013, .021));
+  float t = position.y, side = position.x, shim = aS;
+  float len = mix(.22 + .12 * aT.w, .045, shim);
+  float head = fract(aT.x + uTime * mix(.028 + .012 * aT.w, .06, shim) + id) * (1. + len);
+  float h = head - len * (1. - t);
+  float hc = clamp(h, 0., 1.);
+  float off = (aT.z - .5) * mix(.8, 6.2832, shim);
+  float spread = mix(.6 + .5 * aT.z, .15 + .8 * aT.w, shim);
+  vec3 p = column(base, H, hc, aT.y, off, spread);
+  vec3 q = column(base, H, hc + .006, aT.y, off, spread);
+  float wob = sin(hc * H * 1.9 - uTime * 3. + aT.w * 30.) * mix(.12, .55, shim);
+  p.x += wob; q.x += sin((hc + .006) * H * 1.9 - uTime * 3. + aT.w * 30.) * mix(.12, .55, shim);
+  float dist = distance(cameraPosition, p);
+  vec3 across = normalize(cross(q - p, cameraPosition - p));
+  float taper = smoothstep(0., .5, t) * (1. - smoothstep(.86, 1., t));
+  float w = max(mix(.045, .035, shim), dist * mix(.0021, .0012, shim));
+  p += across * side * w * (.25 + .75 * taper);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  float stir = 1. - smoothstep(3., 14., distance(p, uBird));
+  vA = taper * smoothstep(0., .05, h) * (1. - smoothstep(.72, 1., h)) * (.1 * smoothstep(2., 12., dist) + .9 * smoothstep(10., 90., dist)) * mix(1., .3, shim) * (1. + stir);
+  vA *= 1. + .8 * smoothstep(90., 220., dist);
+  vSide = side; vH = hc; vLen = t; vShim = shim; vSeed = aT.w;
+}`;
+
+const THREAD_FS = /* glsl */`
+uniform vec3 uWisp, uFluff; uniform float uWispA, uTime;
+varying float vA, vSide, vH, vLen, vShim, vSeed;
+void main(){
+  float x = abs(vSide);
+  float a = (1. - x) * (1. - x) * .75 + (1. - smoothstep(.1, .35, x)) * .55;
+  // beads of light travel up each thread
+  float g = .7 + .3 * sin(vLen * 19. - uTime * 2.6 + vSeed * 40.);
+  a *= vA * uWispA * g;
+  if (a < .003) discard;
+  vec3 col = mix(uWisp, uFluff, smoothstep(.3, .95, vLen)) * (1. + .5 * pow(max(g, 0.), 6.));
+  gl_FragColor = vec4(col * a, a * .35);
+}`;
+
+// aR: four randoms per instance. aK: kind (1 fluff or droplet, 2 leaf, 3 chaff) and strand.
 const MOTE_VS = /* glsl */`
 attribute vec4 aR; attribute vec2 aK;
 uniform float uTime, uTop; uniform vec3 uBird;
 varying vec2 vU; varying float vKind, vFade, vH, vLit, vSeed, vFar;
+${PATH}
 void main(){
   vec3 base = modelMatrix[3].xyz; float H = uTop - base.y, id = dot(base.xz, vec2(.013, .021));
-  float kind = aK.x, wisp = 1. - step(.5, kind);
-  float rise = mix(5.5, 3.2, wisp) * (.75 + .5 * aR.w);
+  float kind = aK.x;
+  float rise = 4.6 * (.75 + .5 * aR.w);
   float h = fract(aR.x + uTime * rise / H + id);
-  float y = h * H;
-  // three strands wound around a waisted column that opens toward the top and flares at the foot
-  float R = mix(9., 19., smoothstep(.05, 1., h)) + 8. * exp(-h * 14.);
-  float ang = aK.y * 2.0944 + y * (.045 + .012 * aK.y) - uTime * .42 + (aR.y - .5) * mix(1.6, 1.5, wisp) + sin(y * .07 - uTime * .3 + aK.y * 2.6 + id) * .7 + id;
-  float rad = R * mix(.55 + .7 * aR.z, .45 + .75 * fract(aR.z * 7.31), wisp);
-  rad += sin(uTime * (.7 + aR.w) + aR.y * 40.) * 1.3;
-  vec3 p = base + vec3(cos(ang) * rad, y + sin(uTime * 1.3 + aR.z * 30.) * .8, sin(ang) * rad);
-  // the whole column leans and wanders like heat haze, never a straight pipe
-  p.x += (sin(y * .047 - uTime * .23 + id * 3.) * 5. + sin(y * .13 - uTime * .5 + id) * 1.6) * smoothstep(0., .2, h);
-  p.z += (cos(y * .039 - uTime * .19 + id * 5.) * 5. + cos(y * .11 - uTime * .4) * 1.6) * smoothstep(0., .2, h);
+  vec3 p = column(base, H, h, aK.y, (aR.y - .5) * 2.2, .55 + .7 * aR.z);
+  p.y += sin(uTime * 1.3 + aR.z * 30.) * .8;
   vec3 toCam = cameraPosition - p; float dist = length(toCam);
   vec4 mv = viewMatrix * vec4(p, 1.);
   // a screen size floor keeps the column readable a few hundred metres out
   float size; vec2 q = position.xy; vU = q;
   float spin = uTime * (1. + 2.5 * aR.w) + aR.z * 30.;
-  if (kind < .5) {
-    size = 4.2 + 3.6 * aR.z;
-    // long soft streaks leaning along the climb
-    vec3 tang = normalize((viewMatrix * vec4(-sin(ang) * rad * .048, 1., cos(ang) * rad * .048, 0.)).xyz);
-    vec2 up = normalize(tang.xy + vec2(0., 1e-4)); vec2 rt = vec2(up.y, -up.x);
-    mv.xy += rt * q.x * size * (.6 + .5 * aR.y) + up * q.y * size * (1.4 + .9 * aR.w);
-  } else {
-    float base_ = kind < 1.5 ? .16 : kind < 2.5 ? .28 : .24;
-    size = max(base_ * (.7 + .6 * aR.z), dist * (kind < 1.5 ? .0022 : kind < 2.5 ? .0033 : .0024));
-    float c = cos(spin), s = sin(spin);
-    if (kind > 2.5) q.x *= .22;
-    if (kind > 1.5 && kind < 2.5) q.x *= .35 + .65 * abs(sin(spin * .7));
-    if (kind > 1.5) q = mat2(c, s, -s, c) * q;
-    mv.xy += q * size;
-  }
+  float base_ = kind < 1.5 ? .16 : kind < 2.5 ? .3 : .22;
+  size = max(base_ * (.7 + .6 * aR.z), dist * (kind < 1.5 ? .0024 : kind < 2.5 ? .0038 : .0022));
+  float c = cos(spin), s = sin(spin);
+  if (kind > 2.5) q.x *= .22;
+  if (kind > 1.5 && kind < 2.5) q.x *= .2 + .8 * abs(sin(spin * .7));
+  if (kind > 1.5) q = mat2(c, s, -s, c) * q;
+  mv.xy += q * size;
   gl_Position = projectionMatrix * mv;
-  float near = wisp > .5 ? smoothstep(3., 16., dist) * (.6 + .4 * smoothstep(14., 45., dist)) : smoothstep(1.2, 3., dist);
+  float near = smoothstep(1.2, 3., dist);
   vFade = near * smoothstep(0., .07, h) * (1. - smoothstep(.72, 1., h));
   vFar = smoothstep(40., 180., dist);
   vKind = kind; vH = h; vSeed = aR.y;
@@ -61,19 +104,12 @@ void main(){
 }`;
 
 const MOTE_FS = /* glsl */`
-uniform vec3 uWisp, uFluff, uLeafA, uLeafB, uChaff; uniform float uWispA, uTime;
+uniform vec3 uFluff, uLeafA, uLeafB, uChaff; uniform float uTime;
 varying vec2 vU; varying float vKind, vFade, vH, vLit, vSeed, vFar;
 void main(){
   if (vFade < .002) discard;
   vec3 col; float a, add = 0.; float r = length(vU);
-  if (vKind < .5) {
-    vec2 w = vU + .22 * vec2(sin(vU.y * 5. + vSeed * 30. - uTime * .9), sin(vU.x * 4. + vSeed * 17. + uTime * .6));
-    float body = max(1. - dot(w, w), 0.) * (1. - smoothstep(.75, 1., r)); body *= body;
-    float g = .62 + .38 * sin(vU.y * 7. - uTime * 1.4 + vSeed * 40. + sin(vU.x * 5. + vSeed * 9.) * 1.8);
-    a = body * g * uWispA * (.8 + .5 * vFar);
-    // a faint shift of hue up the column
-    col = mix(uWisp, uWisp.brg * .5 + uWisp * .5, vH * .7); add = .45;
-  } else if (vKind < 1.5) {
+  if (vKind < 1.5) {
     float ray = .5 + .5 * cos(atan(vU.y, vU.x) * 9. + vSeed * 40.);
     float tuft = (1. - smoothstep(.3, 1., r)) * mix(.4 + .6 * ray, 1., max(1. - r * 2.2, vFar));
     a = tuft; col = uFluff * (.55 + .45 * vLit); add = .55;
@@ -140,13 +176,13 @@ export function createUpdrafts(id, spots, env, q) {
   const bases = spots.map((s) => Math.max(env.heightAt(s.x, s.z), env.waterLevel ?? -Infinity));
   const tall = TOP - Math.min(...bases);
 
-  const n = Math.round(150 * density) + 50, wisps = Math.round(n * 0.4);
+  const n = Math.round(110 * density) + 40;
   const aR = new Float32Array(n * 4), aK = new Float32Array(n * 2);
   for (let i = 0; i < n; i++) {
     for (let j = 0; j < 4; j++) aR[i * 4 + j] = rnd();
     // spread each kind evenly over height so no strand has a gap
     aR[i * 4] = (i * 0.618034) % 1;
-    const u = rnd(), kind = i < wisps ? 0 : u < L.leaves ? 2 : u < L.leaves + 0.5 ? 1 : 3;
+    const u = rnd(), kind = u < L.leaves ? 2 : u < L.leaves + 0.5 ? 1 : 3;
     aK[i * 2] = kind; aK[i * 2 + 1] = i % 3;
   }
   const motes = new THREE.InstancedBufferGeometry();
@@ -155,6 +191,15 @@ export function createUpdrafts(id, spots, env, q) {
   motes.setAttribute('aR', new THREE.InstancedBufferAttribute(aR, 4));
   motes.setAttribute('aK', new THREE.InstancedBufferAttribute(aK, 2));
   motes.instanceCount = n;
+
+  // long threads first, then short shimmer lines
+  const long = Math.round(6 * density) + 6, shimmer = Math.round(30 * density), tn = long + shimmer;
+  const strip = new THREE.PlaneGeometry(2, 1, 1, 40); strip.translate(0, 0.5, 0);
+  const threads = new THREE.InstancedBufferGeometry(); threads.index = strip.index; threads.setAttribute('position', strip.attributes.position);
+  const aT = new Float32Array(tn * 4), aSh = new Float32Array(tn);
+  for (let i = 0; i < tn; i++) { aT.set([(i * 0.618034) % 1, i % 3, rnd(), rnd()], i * 4); aSh[i] = i < long ? 0 : 1; }
+  threads.setAttribute('aT', new THREE.InstancedBufferAttribute(aT, 4)); threads.setAttribute('aS', new THREE.InstancedBufferAttribute(aSh, 1));
+  threads.instanceCount = tn;
 
   const birds = new THREE.InstancedBufferGeometry();
   birds.setAttribute('position', birdShape());
@@ -165,20 +210,21 @@ export function createUpdrafts(id, spots, env, q) {
 
   // one sphere per geometry, in column space, large enough for the tallest column
   const sphere = new THREE.Sphere(new THREE.Vector3(0, tall / 2, 0), Math.hypot(tall / 2, 44));
-  motes.boundingSphere = sphere; birds.boundingSphere = sphere.clone();
+  motes.boundingSphere = sphere; threads.boundingSphere = sphere.clone(); birds.boundingSphere = sphere.clone();
 
   const uTime = { value: 0 }, uTop = { value: TOP }, uBird = { value: new THREE.Vector3(0, -1e4, 0) };
   const colour = (c) => ({ value: new THREE.Vector3(...c) });
   const blend = { transparent: true, depthWrite: false, depthTest: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide, toneMapped: false };
   const moteMat = new THREE.ShaderMaterial({
-    uniforms: { uTime, uTop, uBird, uWisp: colour(L.wisp), uFluff: colour(L.fluff), uLeafA: colour(L.leafA), uLeafB: colour(L.leafB), uChaff: colour(L.chaff), uWispA: { value: L.wispA } },
+    uniforms: { uTime, uTop, uBird, uFluff: colour(L.fluff), uLeafA: colour(L.leafA), uLeafB: colour(L.leafB), uChaff: colour(L.chaff) },
     vertexShader: MOTE_VS, fragmentShader: MOTE_FS, ...blend,
   });
+  const threadMat = new THREE.ShaderMaterial({ uniforms: { uTime, uTop, uBird, uWisp: colour(L.wisp), uFluff: colour(L.fluff), uWispA: { value: L.wispA } }, vertexShader: THREAD_VS, fragmentShader: THREAD_FS, ...blend });
   const birdMat = new THREE.ShaderMaterial({ uniforms: { uTime, uBirdCol: colour(L.bird) }, vertexShader: BIRD_VS, fragmentShader: BIRD_FS, ...blend });
 
   spots.forEach((s, i) => {
     const k = (s.r || 26) / 26;
-    for (const [geo, mat, order] of [[motes, moteMat, 3], [birds, birdMat, 4]]) {
+    for (const [geo, mat, order] of [[threads, threadMat, 2], [motes, moteMat, 3], [birds, birdMat, 4]]) {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(s.x, bases[i], s.z); m.renderOrder = order;
       m.matrixAutoUpdate = false; m.updateMatrix();
@@ -189,6 +235,6 @@ export function createUpdrafts(id, spots, env, q) {
   return {
     group,
     update(dt, t, birdPos) { uTime.value = t; if (birdPos) uBird.value.copy(birdPos); },
-    dispose() { group.removeFromParent(); group.clear(); motes.dispose(); birds.dispose(); moteMat.dispose(); birdMat.dispose(); },
+    dispose() { group.removeFromParent(); group.clear(); motes.dispose(); threads.dispose(); strip.dispose(); birds.dispose(); threadMat.dispose(); moteMat.dispose(); birdMat.dispose(); },
   };
 }

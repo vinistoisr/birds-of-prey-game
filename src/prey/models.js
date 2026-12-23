@@ -2,8 +2,10 @@
 import { createVole } from './vole.js';
 import { createHare } from './hare.js';
 import { createSalmon } from './salmon.js';
+import { createKrat } from './krat.js';
+import { createSidewinder } from './sidewinder.js';
 
-const MAKE = { salmon: createSalmon, vole: createVole, hare: createHare };
+const MAKE = { salmon: createSalmon, vole: createVole, hare: createHare, krat: createKrat, sidewinder: createSidewinder };
 
 export function createPrey(kind, q = {}) {
   const quality = { tier: 'high', density: 0.75, tex: 2048, msaa: 4, ...q };
