@@ -63,14 +63,15 @@ export function createBird(id, q = {}) {
     const down = Math.sin(ph), vel = Math.cos(ph); // vel<0 on the downstroke
     const up = Math.max(0, vel) * amp; const breathe = Math.sin(t * 1.9) * 0.004; const dihedral = S.dihedral;
     for (let i = 0; i < 2; i++) {
-      const s = i ? -1 : 1, a = wa[i], bankLift = p.bank * s * 0.10, lag = Math.sin(ph - 0.55), lag2 = Math.sin(ph - 1.05), live = 1 - p.perch;
-      a.fold = clamp(Math.max(p.fold, p.perch) + up * 0.20, 0, 1); a.sweep = p.sweep * -0.6 - up * 0.30 + br * 0.28;
-      a.e0 = dihedral + down * amp * 0.72 + bankLift + br * 0.35; a.e1 = dihedral * 0.5 + lag * amp * 0.80 + bankLift * 1.2 - up * 0.35 + br * 0.45; a.e2 = -0.02 + lag2 * amp * 0.86 + bankLift * 1.5 - up * 0.55 + br * 0.45 + breathe * live;
-      a.twist = -vel * amp * 0.24 + br * 0.75 - p.bank * s * 0.06; a.flex = 0.42 - vel * amp * 0.55 + br * 0.3 + Math.sin(t * 7 + i) * 0.015 * live * (1 - p.fold);
+      const s = i ? -1 : 1, a = wa[i], free = (1 - p.perch) * (1 - p.fold) * (1 - amp * 0.6), tuck = clamp(-p.bank * s) * free, // the inner wing draws in on a turn, and gusts reach each wing at its own time
+        g1 = (Math.sin(t * 1.9 + i * 2.1) * 0.6 + Math.sin(t * 4.3 + i * 4.4) * 0.4) * free, g2 = (Math.sin(t * 2.7 + i * 1.3) * 0.5 + Math.sin(t * 6.1 + i * 2.9) * 0.5) * free, bankLift = p.bank * s * 0.10, lag = Math.sin(ph - 0.55), lag2 = Math.sin(ph - 1.05), live = 1 - p.perch;
+      a.fold = clamp(Math.max(p.fold, p.perch) + up * 0.20 + tuck * 0.16, 0, 1); a.sweep = p.sweep * -0.6 - up * 0.30 + br * 0.28;
+      a.e0 = dihedral + down * amp * 0.72 + bankLift + br * 0.35 + g1 * 0.018; a.e1 = dihedral * 0.5 + lag * amp * 0.80 + bankLift * 1.2 - up * 0.35 + br * 0.45 + g1 * 0.022; a.e2 = g2 * 0.035 + -0.02 + lag2 * amp * 0.86 + bankLift * 1.5 - up * 0.55 + br * 0.45 + breathe * live;
+      a.twist = g2 * 0.045 - vel * amp * 0.24 + br * 0.75 - p.bank * s * 0.06; a.flex = 0.42 - vel * amp * 0.55 + br * 0.3 + Math.sin(t * 7 + i) * 0.015 * live * (1 - p.fold);
       wings[i].update(a);
       if (!i) wingMats.primMat.userData.trans.value = wingMats.secMat.userData.trans.value = 0.75 * (1 - 0.85 * a.fold);
     }
-    poseTail(clamp(Math.max(p.tailSpread, br) * (1 - p.perch * 0.8))); tail.rotation.set(p.tailPitch - br * 0.55 - 0.10 * p.perch + vel * amp * 0.05, 0, p.tailRoll);
+    poseTail(clamp(Math.max(p.tailSpread, br) * (1 - p.perch * 0.8))); { const free = (1 - p.perch) * (1 - p.fold); tail.rotation.set(p.tailPitch - br * 0.55 - 0.10 * p.perch + vel * amp * 0.05 + Math.sin(t * 2.3) * 0.02 * free, 0, p.tailRoll + Math.sin(t * 1.3 + 0.7) * 0.05 * free); }
     const comp = S.comp * p.perch;
     body.rotation.x = -comp - br * 0.72 * (1 - p.perch); body.position.set(0, -down * amp * S.wing.prim * 0.10, perchZ * p.perch);
     const level = -body.rotation.x * lerp(0.55, 1, p.perch); // the neck keeps the eyes level

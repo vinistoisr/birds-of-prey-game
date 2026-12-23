@@ -37,7 +37,7 @@ const ui = createUI(document.getElementById('ui'), {
   onSkills: (open) => { rec('skills')(open); if (open) ui.showSkills(saves[bird], bird); },
   onReplay: () => { rec('replay')(); states.replay(); }, onReplayExit: () => { rec('replayExit')(); ui.showHUD(bird); },
   onReplayCtl: (o) => { rec('ctl')(o); if ('play' in o) rs.playing = o.play; if ('rate' in o) rs.rate = o.rate; if ('seek' in o) rs.p = o.seek; if ('cam' in o) rs.cam = o.cam; if ('vision' in o) rs.vision = o.vision; },
-  onReplayDrag: rec('drag'), onMute: rec('mute'), onQuality: rec('quality'), onPause: () => { rec('pause')(); ui.showPause({ muted: false, quality: 'auto' }); },
+  onVision: rec('vision'), onReplayDrag: rec('drag'), onMute: rec('mute'), onQuality: rec('quality'), onPause: () => { rec('pause')(); ui.showPause({ muted: false, quality: 'auto' }); },
 });
 window.ui = ui;
 
@@ -80,7 +80,7 @@ function paint() {
   if (c.width !== Math.round(W * d) || c.height !== Math.round(H * d)) { c.width = Math.round(W * d); c.height = Math.round(H * d); }
   g.setTransform(d, 0, 0, d, 0, 0);
   const rects = ui.getPanelRects();
-  if (rects.length) for (const r of rects) scene(r.id, r.x, r.y, r.w, r.h);
+  if (rects.length && !document.querySelector('.picker.posters')) for (const r of rects) scene(r.id, r.x, r.y, r.w, r.h);
   else scene(bird, 0, 0, W, H);
 }
 
@@ -95,7 +95,25 @@ const hudState = (o) => { ui.showHUD(bird); live = { ...base(), ...o() }; ui.hud
 const at = (fx, fy) => ({ x: innerWidth * fx, y: innerHeight * fy });
 const reach = () => Math.max(30, Math.min(innerWidth, innerHeight) * 0.06);
 const strikeAt = (ring, err) => () => ({ mode: 'slow', slow: 1, strike: { ...at(0.5, 0.52), ax: innerWidth * 0.5 - (err > 0.5 ? 110 : 34), ay: innerHeight * 0.52 - (err > 0.5 ? 70 : 26), ring, window: 0.42, perfect: 0.17, err, reach: reach() } });
+const TASK = { text: 'Skim the water for 10 seconds', n: 3.4, of: 10, done: false };
+const tgt = (o) => ({ ...at(0.52, 0.46), dist: 34, alert: 0.3, hidden: false, onScreen: true, locked: true, ...o });
+const stalk = (mood, cx, cy, o) => () => ({ focus: 0.9, target: tgt(o), flow: 0.4, task: TASK, stalk: { ...at(0.52, 0.46), k: 1, mood, cover: { ...at(cx, cy), d: 6 }, seen: 0.3 } });
+const card = { grade: 'Perfect', prey: 'salmon', points: 6, energy: 28, timingMs: -34, offsetCm: 4, streak: 3, bonus: ['Big one +2', 'Long stoop +1', 'Unseen +1'] };
 const states = {
+  flow: () => hudState(() => ({ flow: 0.62, flowOn: 'skim', task: TASK, ground: { ...at(0.62, 0.5), on: true, d: 210, rare: false } })),
+  updraft: () => hudState(() => ({ flow: 1, flowOn: 'updraft', task: { text: 'Dive from a perch and catch', n: 1, of: 1, done: true }, ground: { ...at(1.7, 0.3), on: false, d: 340, rare: true }, target: tgt({ rare: true, locked: false }) })),
+  rare: () => hudState(() => ({ flow: 0, ground: { ...at(0.3, 0.55), on: true, d: 120, rare: true }, target: tgt({ rare: true, ready: true }) })),
+  groundup: () => hudState(() => ({ ground: { ...at(0.5, -1), on: false, d: 300, rare: false } })),
+  grounddown: () => hudState(() => ({ ground: { ...at(0.5, 2), on: false, d: 300, rare: false } })),
+  groundcorner: () => hudState(() => ({ ground: { ...at(-0.6, -0.6), on: false, d: 300, rare: true } })),
+  longdone: () => hudState(() => ({ task: { ...TASK, n: 10, done: true } })),
+  stalk: () => hudState(stalk('feeding', 0.76, 0.6)),
+  stalkbelow: () => hudState(stalk('looking', 0.52, 0.54)),
+  stalkup: () => hudState(stalk('alert', 0.52, 0.4, { alert: 0.8 })),
+  stalkoff: () => hudState(stalk('running', -0.4, 0.2)),
+  busy: () => { hudState(() => ({ energy: 18, flow: 0.8, flowOn: 'skim', task: TASK, prompt: 'Press [E] to perch' })); ui.hint('Pull up before you hit the water.', 60000); const go = () => { ui.award('Flow +1'); ui.award('Skim the water for 10 seconds +2'); ui.award('Long stoop', 1); }; go(); setInterval(go, 1500); ui.catchCard(card); },
+  trouble: () => ui.showTrouble({ title: 'Graphics stopped', text: 'This device ran out of graphics memory. The game will restart with a lighter picture. Your skills are saved.', button: 'Restart', onClick: rec('trouble') }),
+  posters: () => ui.showPicker(saves, { posters: true }),
   loading: () => ui.setLoading(Number(q.get('p') || 0.62), 'Filling the river'),
   picker: () => ui.showPicker(saves),
   hud: () => hudState(() => ({ prompt: 'Press [E] to perch', perchable: true })),

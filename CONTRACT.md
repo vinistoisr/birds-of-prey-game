@@ -43,12 +43,15 @@ The picker shows each world in a tall portrait panel (roughly 640x1080), full li
 ## Prey: `src/prey/models.js`
 `createPrey(kind, q)` with kind `salmon | vole | hare` returns `{group, kind, length, update(dt, s), dispose}`. `s = {speed m/s, turn rad/s, alert 0..1, state, t}`; state is one of `move, flee, freeze, hide, leap, caught`. Animate with SkinnedMesh bones or Object3D transforms only, never custom vertex shaders. Every solid body mesh calls `mesh.layers.enable(1)`; fur shells, whiskers and transparent parts do not. `group.userData.glow` is owned by the game.
 
+## Rising air: `src/core/updrafts.js`
+`createUpdrafts(id, spots, env, q)` returns `{group, update(dt, t, birdPos), dispose}`. It only draws; the lift itself is `Player.thermal()`.
+
 ## Audio: `src/audio/audio.js`
 `createAudio()` returns `{ init() (call on a user gesture), setBird(id|null), play(name, {gain=1, rate=1, pan=0, dist=0}), setFlight({speed, dive 0..1, focus 0..1, slow 0..1, perched}) (speed in m/s), setQuarry(dist, pan, move), heartbeat(0..1), setMuted(b), muted, suspend(), resume() }`.
 Names: call, flap, launch, perch, bump, dive, slow, strike, splash, grass, snow, catch, perfect, miss, alarm, leap, pulse, select, unlock, levelup, gameover.
 
 ## UI: `src/ui/ui.js`, `src/ui/ui.css`
-See the brief and the header comment in `src/core/game.js` call sites. `createUI(root, cb)`.
+See the brief and the header comment in `src/core/game.js` call sites. `createUI(root, cb)`. The HUD also reads `flow` (0..1), `flowOn` (`skim`, `updraft` or null), `task {text, n, of, done}`, `ground {x, y, on, d, rare}` and `stalk {x, y, k, mood, word, cover}`. `award(text, points)` floats a short bonus, `showPicker(saves, {posters})` uses still images, `showTrouble` replaces the game when graphics stop. `ui-lab.html` shows each state without the game.
 
 ## Bench
 Dev server already runs on http://localhost:5199 (do not start another, do not stop it). HMR is fine.

@@ -22,7 +22,7 @@ vec3 wpos(vec2 uv,float d){ vec4 p=uInvVP*vec4(uv*2.-1.,d*2.-1.,1.); return p.xy
 
 export class Pipeline {
   constructor(renderer, q) {
-    this.r = renderer; this.q = q;
+    this.r = renderer; this.q = q; this.strength = 1; // 0 natural picture, 1 full raptor vision
     this.quad = new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3)));
     this.quad.frustumCulled = false;
     this.qs = new THREE.Scene(); this.qs.add(this.quad);
@@ -84,11 +84,11 @@ void main(){ float sd=linZ(texture2D(tDepth,gl_FragCoord.xy/uRes).r); float z=vV
       this.maskMat.uniforms.uGlow.value = n ? n.userData.glow : 0; this.maskMat.uniforms.uId.value = n ? n.userData.mark || 0 : 0;
       this.maskMat.uniformsNeedUpdate = true;
     };
-    this.trailMat = fsMat(COMMON + /* glsl */`uniform sampler2D tMask,tPrev; uniform mat4 uPrevVP; uniform float uDecay; uniform vec2 uPx;
+    this.trailMat = fsMat(COMMON + /* glsl */`uniform sampler2D tMask,tPrev; uniform mat4 uPrevVP; uniform float uDecay,uNearZ; uniform vec2 uPx;
 void main(){ vec4 m=texture(tMask,vUv); float d=texture(tDepth,vUv).r; vec4 pp=uPrevVP*vec4(wpos(vUv,d),1.); vec2 pu=pp.xy/pp.w*.5+.5;
- float t=0.; if(pu.x>0.&&pu.y>0.&&pu.x<1.&&pu.y<1.&&uDecay>0.){ t=texture(tPrev,pu).a*.6+.1*(texture(tPrev,pu+vec2(uPx.x,0)).a+texture(tPrev,pu-vec2(uPx.x,0)).a+texture(tPrev,pu+vec2(0,uPx.y)).a+texture(tPrev,pu-vec2(0,uPx.y)).a); }
+ float t=0.; if(pu.x>0.&&pu.y>0.&&pu.x<1.&&pu.y<1.&&uDecay>0.&&linZ(d)>uNearZ){ t=texture(tPrev,pu).a*.6+.1*(texture(tPrev,pu+vec2(uPx.x,0)).a+texture(tPrev,pu-vec2(uPx.x,0)).a+texture(tPrev,pu+vec2(0,uPx.y)).a+texture(tPrev,pu-vec2(0,uPx.y)).a); }
  o=vec4(m.rgb,max(max(m.r,m.b),t*uDecay)); }`,
-    { ...C, tMask: { value: null }, tPrev: { value: null }, uPrevVP: { value: this.prevVP }, uDecay: { value: 0 }, uPx: { value: new THREE.Vector2() } });
+    { ...C, tMask: { value: null }, tPrev: { value: null }, uPrevVP: { value: this.prevVP }, uDecay: { value: 0 }, uNearZ: { value: 0 }, uPx: { value: new THREE.Vector2() } });
 
     this.volMat = fsMat(COMMON + GLSL_NOISE + /* glsl */`
 uniform sampler2DShadow tShadow; uniform bool uHasShadow; uniform mat4 uShadowM; uniform vec3 uSunDir,uSunCol,uAmb; uniform vec4 uFog; uniform float uTime,uFrame,uShaft;
@@ -133,7 +133,7 @@ void main(){ float r=uFocus.z>0.?1.:0.; float c0=coc(vUv); float z0=linZ(texture
     this.fu = { ...C, tScene: { value: null }, tVol: { value: null }, tBloom: { value: null }, tDof: { value: null }, tMask: { value: null }, tHalo: { value: null }, tPrey: { value: null }, uClear: { value: 0 },
       uTime: { value: 0 }, uPx: { value: new THREE.Vector2() }, uAmt: { value: 0 }, uFocusAmt: { value: 0 }, uWater: { value: -999 }, uSunDir: { value: new THREE.Vector3() },
       uExposure: { value: 1 }, uBloom: { value: 0.1 }, uSat: { value: 1 }, uLift: { value: new THREE.Color(0, 0, 0) }, uGain: { value: new THREE.Color(1, 1, 1) },
-      uAim: { value: new THREE.Vector2(0.5, 0.5) }, uCA: { value: 0 }, uFade: { value: 0 }, uHurt: { value: 0 }, uAspect: { value: 1 }, uSlow: { value: 0 }, uFlash: { value: 0 },
+      uAim: { value: new THREE.Vector2(0.5, 0.5) }, uCA: { value: 0 }, uVis: { value: 1 }, uFade: { value: 0 }, uHurt: { value: 0 }, uAspect: { value: 1 }, uSlow: { value: 0 }, uFlash: { value: 0 },
       uSrc: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uPulse: { value: new THREE.Vector4() }, uPulseI: { value: 0 } };
     this.finals = {};
   }
@@ -178,7 +178,7 @@ void main(){ float r=uFocus.z>0.?1.:0.; float c0=coc(vUv); float z0=linZ(texture
     r.shadowMap.autoUpdate = true;
     // trails, reprojected so they stay on the world while the camera moves
     const cur = this.trailRT[this.flip], prev = this.trailRT[1 - this.flip]; this.flip = 1 - this.flip;
-    const tu = this.trailMat.uniforms; tu.tMask.value = this.maskRT.texture; tu.tPrev.value = prev.texture; tu.uDecay.value = this.noPrev || !v.trail ? 0 : Math.pow(0.12, o.dt / v.trail);
+    const tu = this.trailMat.uniforms; tu.tMask.value = this.maskRT.texture; tu.uNearZ.value = v.nearZ || 0; tu.tPrev.value = prev.texture; tu.uDecay.value = this.noPrev || !v.trail ? 0 : Math.pow(0.12, o.dt / v.trail);
     r.autoClear = false; this._pass(this.trailMat, cur); this.prevVP.copy(this.vp); this.noPrev = false;
     // halo: blurred trail/mask field
     this._down(cur.texture, this.halo, this.w / 2, this.h / 2, 0);
@@ -206,7 +206,7 @@ void main(){ float r=uFocus.z>0.?1.:0.; float c0=coc(vUv); float z0=linZ(texture
     fu.uTime.value = o.time; fu.uPx.value.set(1 / this.w, 1 / this.h); fu.uAmt.value = v.amount || 0; fu.uFocusAmt.value = v.focus || 0; fu.uWater.value = env.waterLevel ?? -999; fu.uSunDir.value.copy(env.sunDir);
     fu.uExposure.value = (L.exposure ?? 1) * (v.exposure ?? 1); fu.uBloom.value = L.bloom ?? 0.08; fu.uSat.value = L.saturation ?? 1; if (L.lift) fu.uLift.value.copy(L.lift); else fu.uLift.value.setRGB(0, 0, 0); if (L.gain) fu.uGain.value.copy(L.gain); else fu.uGain.value.setRGB(1, 1, 1);
     if (v.aim) fu.uAim.value.copy(v.aim); else fu.uAim.value.set(0.5, 0.5);
-    fu.uCA.value = v.ca || 0; fu.uFade.value = v.fade || 0; fu.uHurt.value = v.hurt || 0; fu.uAspect.value = this.w / this.h; fu.uSlow.value = v.slow || 0; fu.uFlash.value = v.flash || 0;
+    fu.uVis.value = this.strength; fu.uCA.value = (v.ca || 0) * (0.25 + 0.75 * this.strength); fu.uFade.value = v.fade || 0; fu.uHurt.value = v.hurt || 0; fu.uAspect.value = this.w / this.h; fu.uSlow.value = v.slow || 0; fu.uFlash.value = v.flash || 0;
     for (let i = 0; i < 8; i++) { const s = v.sources?.[i]; if (s) fu.uSrc.value[i].copy(s); else fu.uSrc.value[i].set(0, 0, 0, 0); }
     if (v.pulse) fu.uPulse.value.copy(v.pulse); fu.uPulseI.value = v.pulseI || 0;
     r.setRenderTarget(null);
@@ -226,7 +226,7 @@ void main(){ float r=uFocus.z>0.?1.:0.; float c0=coc(vUv); float z0=linZ(texture
 }
 
 const FINAL = /* glsl */`
-uniform sampler2D tScene,tVol,tBloom,tDof,tMask,tHalo,tPrey; uniform float uClear,uTime,uAmt,uFocusAmt,uWater,uExposure,uBloom,uSat,uCA,uFade,uHurt,uAspect,uSlow,uFlash,uPulseI;
+uniform sampler2D tScene,tVol,tBloom,tDof,tMask,tHalo,tPrey; uniform float uClear,uTime,uAmt,uVis,uFocusAmt,uWater,uExposure,uBloom,uSat,uCA,uFade,uHurt,uAspect,uSlow,uFlash,uPulseI;
 uniform vec2 uPx,uAim; uniform vec3 uSunDir,uLift,uGain; uniform vec4 uSrc[8]; uniform vec4 uPulse;
 vec3 spec(float t){ return .5+.5*cos(6.28318*(t+vec3(0.,.33,.67))); }
 float lum(vec3 c){ return dot(c,vec3(.2126,.7152,.0722)); }
@@ -263,42 +263,43 @@ void main(){
  vec3 raw=c; c=c*vol.a+vol.rgb; 
 #if MODE==0
  { // EAGLE: tetrachromatic daylight. River falls dark, moving fish burn through, UV and polarised light show as thin iridescence.
-  float water=smoothstep(uWater+.9,uWater-.05,wp.y)*(sky?0.:1.); float k=uAmt; float L=lum(c);
-  vec3 flat_=c/(1.+L*(1.4+1.2*uFocusAmt)*k*water); float Lf=lum(flat_); vec3 dim=mix(vec3(Lf),flat_,.6)*vec3(.44,.78,1.0)*(1.+(lum(det)/(L+.05))*(1.2+1.6*uFocusAmt)); c=mix(c,dim*(.78-.10*uFocusAmt),water*k); // polarised sight removes surface glare
-  c=mix(c,mix(vec3(L),c,1.25)*vec3(1.06,1.,.92)*(1.-.25*uFocusAmt*smoothstep(.2,.9,r)),(1.-water)*k);
+  float water=smoothstep(uWater+.9,uWater-.05,wp.y)*(sky?0.:1.); float k=uAmt,g=k*uVis; float L=lum(c);
+  vec3 flat_=c/(1.+L*(1.4+1.2*uFocusAmt)*k*water); float Lf=lum(flat_); vec3 dim=mix(vec3(Lf),flat_,.6)*vec3(.44,.78,1.0)*(1.+(lum(det)/(L+.05))*(1.2+1.6*uFocusAmt)); c=mix(c,dim*(.78-.10*uFocusAmt),water*k*mix(.45,1.,uVis)); // polarised sight removes surface glare
+  c=mix(c,mix(vec3(L),c,1.25)*vec3(1.06,1.,.92)*(1.-.25*uFocusAmt*smoothstep(.2,.9,r)),(1.-water)*g);
   float own=smoothstep(16.,7.,z)*k*(1.-water); c=mix(c,mix(vec3(lum(c)),c,.5)*vec3(.62,.66,.74),own); // keep our own low-sun plumage from outshining the fish
-  float e=length(raw-nb*.25)/(lum(raw)+.08); vec3 uvc=spec(e*.6+z*.006+uTime*.02+r*.4); c+=uvc*smoothstep(.25,1.1,e)*lum(c)*k*.55*(1.-coc);
-  if(sky){ float an=acos(clamp(dot(rd,uSunDir),-1.,1.)); float pol=pow(sin(an),2.); float band=.5+.5*sin(an*26.-uTime*.4); c*=1.+k*(.10*band-.05)*pol; c+=spec(an*1.6+uTime*.015)*pol*k*(.035+.08*uFocusAmt)*(.35+lum(c)); }
+  float e=length(raw-nb*.25)/(lum(raw)+.08); vec3 uvc=spec(e*.6+z*.006+uTime*.02+r*.4); c+=uvc*smoothstep(.25,1.1,e)*lum(c)*g*.55*(1.-coc);
+  if(sky){ float an=acos(clamp(dot(rd,uSunDir),-1.,1.)); float pol=pow(sin(an),2.); float band=.5+.5*sin(an*26.-uTime*.4); c*=1.+g*(.10*band-.05)*pol; c+=spec(an*1.6+uTime*.015)*pol*g*(.035+.08*uFocusAmt)*(.35+lum(c)); }
   float hz=1.-.9*uFocusAmt; vec3 tc=mix(vec3(1.6,.32,.05),vec3(1.7,1.1,.25),smoothstep(.1,.7,h.a)); tc=mix(tc,spec(h.a*1.5-uTime*.35)*1.5,.35);
-  c+=tc*pow(h.a,1.25)*k*1.25*hz; float edge=smoothstep(.02,.1,h.a)*(1.-smoothstep(.1,.22,h.a)); c+=spec(uTime*.3+h.a*6.)*edge*k*.35*(.4+.6*hz);
+  c+=tc*pow(h.a,1.25)*k*mix(.7,1.25,uVis)*hz; float edge=smoothstep(.02,.1,h.a)*(1.-smoothstep(.1,.22,h.a)); c+=spec(uTime*.3+h.a*6.)*edge*g*.35*(.4+.6*hz);
   vec3 fish=mix(vec3(1.9,.42,.12),vec3(2.2,1.9,1.1),m.g); fish+=spec(uv.x*30.+uv.y*18.+uTime*.5)*.35; c=mix(c,fish*(.55+.8*m.r)+c*.25,cov*clamp(k*(.35+m.r),0.,1.)*(1.-uClear));
   vec4 body=texture(tPrey,uv); vec3 bc=body.rgb*3.4+sqrt(max(body.rgb,0.))*vec3(.30,.16,.10)+vec3(1.9,.95,.30)*pow(m.g,1.6)*.8+spec(m.g*1.4+uTime*.2)*m.g*.22; c=mix(c,bc,smoothstep(.0,.6,body.a)*min(m.r*3.,1.)*uClear); }
 #elif MODE==1
  { // HAWK: everything melts except the mouse. Ultraviolet trails glow in the grass.
-  float k=uAmt; float L=lum(c); vec3 w=mix(vec3(L),c,1.18); w*=mix(vec3(1.),vec3(1.08,.98,.90),k); c=mix(c,w,k);
-  float per=smoothstep(.12,.75,r); c=mix(c,mix(vec3(L),c,.62)*vec3(.86,.72,1.12)*(1.-.35*per),per*k*(.45+.55*uFocusAmt));
-  float bok=coc*k; c+=spec(L*1.4+r*1.2+uTime*.03)*bok*L*.30;
-  float ring=abs(fract(h.a*3.5-uTime*.6)-.5); c+=vec3(.55,.18,1.5)*smoothstep(.02,.35,h.a)*k*.55*(.6+.8*smoothstep(.35,.5,ring)); c+=vec3(1.7,.75,.2)*pow(h.a,1.7)*k*.8*(1.-.75*uFocusAmt);
+  float k=uAmt,g=k*uVis; float L=lum(c); vec3 w=mix(vec3(L),c,1.18); w*=mix(vec3(1.),vec3(1.08,.98,.90),g); c=mix(c,w,g);
+  float per=smoothstep(.12,.75,r); c=mix(c,mix(vec3(L),c,.62)*vec3(.86,.72,1.12)*(1.-.35*per),per*g*(.45+.55*uFocusAmt));
+  float bok=coc*g; c+=spec(L*1.4+r*1.2+uTime*.03)*bok*L*.30;
+  float ring=abs(fract(h.a*3.5-uTime*.6)-.5); c+=vec3(.55,.18,1.5)*smoothstep(.02,.35,h.a)*k*mix(.3,.55,uVis)*(.6+.8*smoothstep(.35,.5,ring)); c+=vec3(1.7,.75,.2)*pow(h.a,1.7)*k*mix(.5,.8,uVis)*(1.-.75*uFocusAmt);
   vec3 crisp=texture(tScene,uv).rgb; crisp+=(crisp-nb*.25)*1.2; vec3 fur=max(crisp,0.)*2.3+vec3(1.5,.8,.35)*m.g*(.35+m.r)+.03; c=mix(c,fur,cov*k*(1.-uClear));
   vec4 body=texture(tPrey,uv); vec3 bc=body.rgb*1.75+vec3(1.4,.8,.4)*pow(m.g,2.)*.4+.015; c=mix(c,bc,smoothstep(.0,.6,body.a)*min(m.r*4.,1.)*uClear); }
 #elif MODE==2
  { // OWL: sound made visible. Waves run over the snow from every scurry; bodies ring like struck glass.
-  float k=uAmt; float L=lum(c); vec3 rod=mix(vec3(L),c,.45)*vec3(.62,.86,1.25)*1.25; c=mix(c,rod*(1.-.45*uFocusAmt),k);
+  float k=uAmt,g=k*uVis; float L=lum(c); vec3 rod=mix(vec3(L),c,.45)*vec3(.62,.86,1.25)*1.25; c=mix(c,rod*(1.-.45*uFocusAmt),mix(.4*k,k,uVis));
   vec3 dx=dFdx(wp),dy=dFdy(wp); vec3 cr=cross(dx,dy); float cl=length(cr); float slope=cl>1e-9&&cl<1e6?1.-abs(cr.y)/cl:0.;
   vec3 S=vec3(0.); 
   if(!sky){ for(int i=0;i<8;i++){ if(uSrc[i].w<=0.) continue; vec3 q=wp-uSrc[i].xyz; float dd=length(q); float reach=6.+uSrc[i].w*20.; if(dd>reach) continue; float ph=dd*2.4-uTime*11.; float wv=pow(.5+.5*sin(ph),7.)*exp(-dd/(reach*.32))*(1.-dd/reach);
      float jag=n2(q.xz*1.7+uTime*1.3); wv*=.55+.9*jag; S+=mix(vec3(.10,.55,1.6),mix(vec3(.9,.25,1.6),vec3(1.8,1.0,.35),smoothstep(.5,1.,uSrc[i].w)),exp(-dd*.16))*wv*uSrc[i].w; }
    if(uPulseI>0.){ float dd=length(wp-uPulse.xyz); float f=dd-uPulse.w; float front=exp(-f*f*.12)+.55*exp(-max(-f,0.)*.055)*step(f,0.); float con=abs(fract(wp.y*1.1+.5)-.5)/clamp(fwidth(wp.y*1.1),1e-3,1e3); float ln=1.-smoothstep(.6,1.6,con); float cell=1.-smoothstep(.0,.09,abs(fract(dd*.5)-.5)); 
      S+=(vec3(.12,.55,1.3)*(.16+.9*slope+ln*.9)+vec3(.5,.2,1.2)*cell*.45)*front*uPulseI*exp(-dd*.012); } }
-  c+=S*k*(.55+.75*uFocusAmt);
-  float iso=h.a*7.-uTime*2.2; float line=pow(.5+.5*cos(iso*6.283),10.)*smoothstep(.015,.08,h.a); vec3 sc=mix(vec3(.12,.7,1.7),vec3(1.5,.45,1.7),smoothstep(.1,.6,h.a)); c+=sc*line*k*1.1*(1.-cov); c+=sc*pow(h.a,1.6)*k*.7;
-  vec3 body=mix(vec3(.25,.9,1.8),vec3(1.9,1.35,1.9),m.g)*(.45+1.0*m.r)*(.75+.35*sin(uv.y*420.+uTime*30.)); c=mix(c,body,cov*clamp(k*1.1*(.2+m.r),0.,.92)); }
+  float near=1.-.82*uFocusAmt*exp(-r*r*7.); // zoomed in, the rings part so the animal itself can be read
+  c+=S*k*(.55+.5*uFocusAmt)*mix(.55,1.,uVis)*near;
+  float iso=h.a*7.-uTime*2.2; float line=pow(.5+.5*cos(iso*6.283),10.)*smoothstep(.015,.08,h.a); vec3 sc=mix(vec3(.12,.7,1.7),vec3(1.5,.45,1.7),smoothstep(.1,.6,h.a)); c+=sc*line*k*mix(.5,1.1,uVis)*(1.-cov)*near; c+=sc*pow(h.a,1.6)*k*mix(.5,.7,uVis)*near;
+  vec3 body=mix(vec3(.25,.9,1.8),vec3(1.9,1.35,1.9),m.g)*(.45+1.0*m.r)*(.75+.35*sin(uv.y*420.+uTime*30.)); c=mix(c,body,cov*clamp(k*1.1*(.2+m.r),0.,.92)); float seen=smoothstep(.4,1.,cov)*uFocusAmt; c=mix(c,raw*vec3(.62,.6,.72)+vec3(.02,.05,.10),seen*.92); }
 #endif
  c=max(c,0.); if(!(c.r+c.g+c.b<1e6)) c=raw; // a bad sample falls back to the plain scene
- c+=bl*uBloom*.16*(1.+uSlow*.8);
+ c+=bl*uBloom*.16*(1.+uSlow*.8)*mix(.3,1.,uVis);
  float vg=length((vUv-.5)*vec2(min(uAspect,1.3),1.)); 
  c*=1.-smoothstep(.35,1.05,vg)*(.45+.35*uSlow+.2*uFocusAmt);
  c*=uExposure; c=mix(c,vec3(lum(c))*vec3(1.2,.35,.25),uHurt*smoothstep(.2,.8,vg)); c+=uFlash;
- c=aces(c*1.35); c=toS(c); c=mix(vec3(lum(c)),c,uSat*(1.-.25*uSlow*smoothstep(.2,.7,r))); c=c*uGain+uLift*(1.-c);
+ { float Lm=lum(c); c/=1.+Lm*.35*(1.-uVis); } c=aces(c*1.35); c=toS(c); c=mix(vec3(lum(c)),c,mix(.86,uSat,uVis)*(1.-.25*uSlow*smoothstep(.2,.7,r))); c=c*uGain+uLift*(1.-c);
  c+=(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)*.018; c*=1.-uFade; o=vec4(c,1.); }
 `;

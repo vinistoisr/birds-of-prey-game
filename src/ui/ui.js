@@ -23,11 +23,11 @@ const PLATES = {
 };
 const KEYS = [
   ['Mouse', 'Look and steer'], ['[W]', 'Flap (hold)'], ['[S]', 'Brake'], ['[A] [D]', 'Bank hard'], ['[Shift] or right mouse', 'Focus'],
-  ['[Space] or left click', 'Tap to dive. Hold, let go to strike'], ['[E]', 'Perch'], ['[Q]', 'Sense'], ['[F]', 'Call'], ['[K]', 'Skills'], ['[V]', 'Camera'], ['[R]', 'Replay'],
+  ['[Space] or left click', 'Tap to dive. Hold, let go to strike'], ['Mouse down low', 'Skim the ground or water for speed'], ['[E]', 'Perch'], ['[Q]', 'Sense'], ['[F]', 'Call'], ['[K]', 'Skills'], ['[V]', 'Camera'], ['[R]', 'Replay'],
 ];
 const TOUCH_KEYS = [
   ['Left side', 'Drag to look and steer'], ['Dive / Strike', 'Tap to dive. Hold, let go on green'], ['Flap', 'Hold'], ['Brake', 'Hold'],
-  ['Focus', 'Hold'], ['Perch', 'Tap near a branch'], ['Sense', 'Tap when ready'],
+  ['Pull down low', 'Skim for speed'], ['Focus', 'Hold'], ['Perch', 'Tap near a branch'], ['Sense', 'Tap when ready'],
 ];
 const QUALITY = ['auto', 'low', 'medium', 'high', 'ultra'];
 const cap = (t) => t[0].toUpperCase() + t.slice(1);
@@ -96,8 +96,9 @@ export function createUI(root, cb) {
   addEventListener('resize', dirty);
   strip.addEventListener('wheel', (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.scrollLeft += e.deltaY; }, { passive: true });
 
-  function showPicker(saves = {}) {
+  function showPicker(saves = {}, opts) {
     picking = false;
+    picker.classList.toggle('posters', !!opts?.posters);
     picker.classList.remove('leaving');
     panels = Object.keys(SPECIES).map((id) => {
       const sp = SPECIES[id], pl = PLATES[id], sv = saves[id] || {};
@@ -118,6 +119,10 @@ export function createUI(root, cb) {
           cb.onPick?.(id);
         },
       },
+      opts?.posters ? h('span', { class: 'poster', 'aria-hidden': 'true' }, h('img', {
+        src: `/posters/${id}.jpg`, alt: '', draggable: 'false',
+        onload: (e) => e.target.classList.add('on'), onerror: (e) => e.target.remove(),
+      })) : null,
       h('span', { class: 'plate-no' }, `Plate ${pl.n}`),
       h('span', { class: 'frame' }),
       h('span', { class: 'info' },
@@ -175,12 +180,14 @@ export function createUI(root, cb) {
     pad.el.hidden = true; pad.reset();
     root.classList.remove('flying');
     hintBox.classList.remove('on');
+    awards.replaceChildren();
   }
 
   /* ---------- toasts and hints ---------- */
   const toasts = h('div', { class: 'toasts', 'aria-live': 'polite' });
   function toast(text, sub, kind = 'info') {
     const t = h('div', { class: `toast ${kind}` }, h('b', {}, text), sub ? h('span', {}, sub) : null);
+    for (const o of [...toasts.children]) if (o.firstChild.textContent === text) o.remove(); // a repeat replaces the one on screen
     toasts.append(t);
     while (toasts.children.length > 3) toasts.firstChild.remove();
     setTimeout(() => t.classList.add('out'), 3000);
@@ -196,6 +203,16 @@ export function createUI(root, cb) {
     hintT = setTimeout(() => hintBox.classList.remove('on'), ms);
   }
 
+  /* ---------- bonus awards ---------- */
+  const awards = h('div', { class: 'awards', 'aria-live': 'polite' });
+  function award(text, points) {
+    const a = h('div', { class: 'award' }, h('span', {}, points ? `${text} +${n(points)}` : text));
+    awards.append(a);
+    while (awards.children.length > 3) awards.firstChild.remove();
+    setTimeout(() => a.classList.add('out'), 1450);
+    setTimeout(() => a.remove(), 1800);
+  }
+
   /* ---------- catch card ---------- */
   const card = h('aside', { class: 'card', hidden: true, 'aria-label': 'Catch' });
   let cardT = 0;
@@ -209,7 +226,7 @@ export function createUI(root, cb) {
     card.replaceChildren(
       h('div', { class: 'card-text' },
         h('p', {}, h('em', { class: `grade ${String(c.grade).toLowerCase()}` }, c.grade), h('b', {}, `+${n(c.points)}`)),
-        h('small', {}, c.streak > 1 ? `${off}, ${c.streak} in a row` : off)),
+        h('small', {}, c.bonus?.length ? [h('i', {}, c.bonus.join(', ')), ' · '] : null, c.streak > 1 ? `${off}, ${c.streak} in a row` : off)),
       btn);
     card.hidden = true; void card.offsetWidth; card.hidden = false;
     cardT = setTimeout(hideCatchCard, 4500);
@@ -226,7 +243,15 @@ export function createUI(root, cb) {
   const pause = modal('pause', 'Paused'), over = modal('over', 'Game over');
   let muted = false, quality = 'auto';
 
+  let peekT = 0, holding = false;
+  function peek(on) {
+    clearTimeout(peekT);
+    pause.classList.toggle('peek', on);
+    if (on && !holding) peekT = setTimeout(() => peek(false), 1100);
+  }
+
   function showPause(o = {}) {
+    holding = false; peek(false);
     muted = !!o.muted; quality = o.quality || 'auto';
     const resume = h('button', { class: 'btn primary', type: 'button', onclick: () => { hidePause(); cb.onResume?.(); } }, 'Resume');
     const sound = h('button', { class: 'btn', type: 'button', 'aria-pressed': String(!muted), onclick: () => {
@@ -235,6 +260,14 @@ export function createUI(root, cb) {
     const tiers = QUALITY.map((q) => h('button', { type: 'button', 'aria-pressed': String(q === quality), onclick: () => {
       quality = q; tiers.forEach((t, i) => t.setAttribute('aria-pressed', String(QUALITY[i] === q))); cb.onQuality?.(q);
     } }, cap(q)));
+    const range = h('input', { type: 'range', min: 0, max: 100, step: 5, 'aria-label': 'Vision strength' });
+    range.value = o.vision ?? 100;
+    const fill = () => range.style.setProperty('--f', range.value / 100);
+    range.addEventListener('input', () => { fill(); peek(true); cb.onVision?.(Number(range.value)); });
+    range.addEventListener('keydown', (e) => { if (e.key !== 'Escape') e.stopPropagation(); });
+    range.addEventListener('pointerdown', () => { holding = true; });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) range.addEventListener(t, () => { if (!holding) return; holding = false; if (pause.classList.contains('peek')) peek(true); });
+    fill();
     pause.replaceChildren(h('div', { class: 'plate' },
       h('div', { class: 'col' },
         eyeMark(30), h('h2', {}, 'Paused'),
@@ -243,6 +276,7 @@ export function createUI(root, cb) {
         h('button', { class: 'btn', type: 'button', onclick: () => cb.onSkills?.(true) }, 'Skills'),
         sound,
         h('div', { class: 'quality' }, h('small', {}, 'Picture quality'), h('div', { class: 'seg', role: 'group', 'aria-label': 'Picture quality' }, tiers)),
+        h('div', { class: 'strength' }, h('small', {}, 'Vision strength'), range, h('div', { class: 'ends' }, h('small', {}, 'Natural'), h('small', {}, 'Full'))),
         h('button', { class: 'btn quiet', type: 'button', onclick: () => { hidePause(); cb.onQuit?.(); } }, 'Change bird'),
         h('a', { class: 'credits', href: '/credits.html', target: '_blank', rel: 'noopener' }, 'Sound credits')),
       h('div', { class: 'col controls' }, h('h3', {}, 'Controls'),
@@ -252,7 +286,20 @@ export function createUI(root, cb) {
     resume.focus({ preventScroll: true });
     pause.scrollTop = 0;
   }
-  function hidePause() { pause.hidden = true; }
+  function hidePause() { holding = false; peek(false); pause.hidden = true; }
+
+  /* ---------- trouble ---------- */
+  const trouble = modal('over trouble', 'Problem');
+  trouble.setAttribute('role', 'alertdialog');
+  function showTrouble({ title, text, button, onClick }) {
+    const go = h('button', { class: 'btn primary', type: 'button', onclick: () => onClick?.() }, button);
+    trouble.setAttribute('aria-label', title);
+    trouble.replaceChildren(h('div', { class: 'plate' }, eyeMark(30), h('h2', {}, title), h('p', { class: 'lede' }, text), go));
+    trouble.hidden = false;
+    pad.reset();
+    go.focus({ preventScroll: true });
+  }
+  function hideTrouble() { trouble.hidden = true; }
 
   function showGameOver(o) {
     const again = h('button', { class: 'btn primary', type: 'button', onclick: () => { hideGameOver(); cb.onRestart?.(); } }, 'Fly again');
@@ -282,14 +329,15 @@ export function createUI(root, cb) {
     }
   }, true);
 
-  root.append(picker, hud.el, pad.el, hintBox, toasts, card, replay.el, pause, over, wing.el, loading);
+  root.append(picker, hud.el, pad.el, hintBox, awards, toasts, card, replay.el, pause, over, wing.el, loading, trouble);
 
   return {
     isTouch, touch: pad.touch,
     setLoading, hideLoading,
     showPicker, hidePicker, getPanelRects,
     showHUD, hideHUD, hud: (st) => { hud.update(st); if (isTouch) { pad.ready('dive', st.target?.ready && st.mode !== 'dive' || (st.strike?.armed && st.strike.ring <= st.strike.window)); pad.ready('perch', st.perchable); } },
-    toast, hint, catchCard, hideCatchCard,
+    toast, hint, award, catchCard, hideCatchCard,
+    showTrouble, hideTrouble,
     showSkills: (save, id) => wing.show(save, id), refreshSkills: (save) => wing.refresh(save), hideSkills: () => wing.hide(),
     showReplay(o) { hideCatchCard(); hint(''); root.classList.add('replaying'); pad.reset(); replay.show(o); },
     replayState: replay.state,
